@@ -22,7 +22,7 @@ const candidatePath=value=>path.join(state,'candidates',id(value));
 const codeHash=async()=>hash(await Promise.all(sources.map(async f=>[f,hash(await fs.readFile(f))])));
 function python(args){
  const venv=path.join(root,'.venv',process.platform==='win32'?'Scripts/python.exe':'bin/python');
- const candidates=existsSync(venv)?[[venv,[]]]:(process.platform==='win32'?[['py',['-3']],['python',[]]]:[['python3',[]],['python',[]]]);
+ const candidates=process.env.OUT_PYTHON?[[process.env.OUT_PYTHON,process.env.OUT_PYTHON==='py'?['-3']:[]]]:existsSync(venv)?[[venv,[]]]:(process.platform==='win32'?[['py',['-3']],['python',[]]]:[['python3',[]],['python',[]]]);
  for(const [cmd,prefix] of candidates){
   try{return execFileSync(cmd,[...prefix,path.join(root,'scripts/operator/media.py'),...args],{encoding:'utf8',maxBuffer:1024*1024});}
   catch(e){if(e.code==='ENOENT')continue;throw Error('Python image/ZIP processing failed. Install Python3 and Pillow; check the supplied file.');}
