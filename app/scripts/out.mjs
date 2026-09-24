@@ -1,0 +1,153 @@
+#!/usr/bin/env node
+import fs from 'node:fs/promises';
+import {existsSync} from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {execFileSync} from 'node:child_process';
+import readline from 'node:readline';
+import {activateChecked} from './operator/publication.mjs';
+import {randomBytes} from 'node:crypto';
+import assert from 'node:assert/strict';
+import {Cloud} from './operator/cloud.mjs';
+import {hash,validate,applyPatch,mediaUrls,diffSummary} from './operator/data.mjs';
+const root=fileURLToPath(new URL('../',import.meta.url));process.chdir(root);
+const args=process.argv.slice(2),command=args.shift();
+const config=JSON.parse(await fs.readFile('operator.config.json'));
+const cloud=new Cloud(config), state=path.join(root,'private/operator');
+const sources=['serverless/app.mjs','serverless/index.js','serverless/index.mjs','serverless/storage.mjs','server/auth.mjs'];
+const read=async p=>JSON.parse(await fs.readFile(p));
+const save=async(p,d)=>{await fs.mkdir(path.dirname(p),{recursive:true});await fs.writeFile(p,JSON.stringify(d,null,2)+'\n',{mode:0o600});};
+const id=value=>{assert.match(value||'',/^[a-z0-9][a-z0-9-]{2,80}$/,'Invalid operation/release ID');return value;};
+const candidatePath=value=>path.join(state,'candidates',id(value));
+const codeHash=async()=>hash(await Promise.all(sources.map(async f=>[f,hash(await fs.readFile(f))])));
+function python(args){
+ const venv=path.join(root,'.venv',process.platform==='win32'?'Scripts/python.exe':'bin/python');
+ const candidates=existsSync(venv)?[[venv,[]]]:(process.platform==='win32'?[['py',['-3']],['python',[]]]:[['python3',[]],['python',[]]]);
+ for(const [cmd,prefix] of candidates){
+  try{return execFileSync(cmd,[...prefix,path.join(root,'scripts/operator/media.py'),...args],{encoding:'utf8',maxBuffer:1024*1024});}
+  catch(e){if(e.code==='ENOENT')continue;throw Error('Python image/ZIP processing failed. Install Python3 and Pillow; check the supplied file.');}
+ }throw Error('Python3 not found');
+}
+async function active(){
+ const version=await cloud.live();const record=await cloud.json(`operator/versions/${version.id}.json`);
+ if(!record)throw Error('No operator manifest for live version. Maintainer must bootstrap it once.');
+ const meta=record.value;assert.equal(meta.versionId,version.id);assert.equal(meta.origin,config.origin);assert.equal(meta.bucket,config.bucket);
+ for(const [url,f] of Object.entries(meta.files)){assert.ok(f.key.startsWith('releases/')&&!f.key.includes('..'));assert.match(f.sha256,/^[a-f0-9]{64}$/);assert.equal(typeof f.private,'boolean');assert.ok(url.startsWith('/'));if(url==='/api/club'||url.startsWith('/media/'))assert.equal(f.private,true,'Private route is marked public');}
+ const obj=await cloud.get(meta.files['/api/club'].key);assert.equal(hash(obj.bytes),meta.files['/api/club'].sha256,'Live dataset changed outside operator');
+ const data=JSON.parse(obj.bytes);validate(data,meta.files);return {version,meta,data};
+}
+async function bootstrap(){
+ const [manifestFile,expected]=args;assert.ok(manifestFile&&expected,'bootstrap requires file map and expected live version');
+ const version=await cloud.live();assert.equal(version.id,expected,'Unexpected live version');
+ const input=await read(path.resolve(manifestFile));const files={};
+ for(const [url,f] of Object.entries(input)){assert.ok(f.key.startsWith('releases/')&&!f.key.includes('..'),'Unexpected object key');const b=await cloud.get(f.key);assert.ok(b,'Missing object');files[url]={...f,sha256:hash(b.bytes)};}
+ const data=JSON.parse((await cloud.get(files['/api/club'].key)).bytes);validate(data,files);
+ const meta={schema:1,versionId:version.id,origin:config.origin,bucket:config.bucket,releaseId:'baseline-'+version.id,codeHash:await codeHash(),files};
+ await cloud.assertBase(version.id);await cloud.immutable(`operator/versions/${version.id}.json`,JSON.stringify(meta),'application/json');
+ console.log('Operator baseline recorded; website and auth unchanged.');
+}
+async function pull(){const a=await active();await save(path.join(state,'base.json'),a);console.log(JSON.stringify({liveVersion:a.version.id,players:a.data.players.length,events:a.data.tournaments.length,origin:config.origin}));}
+async function prepare(){
+ const input=await fs.realpath(path.resolve(args[0]||''));assert.ok(input.startsWith(path.join(root,'private')+path.sep),'Put input under app/private/inbox/');
+ const patch=await read(input),base=await read(path.join(state,'base.json'));id(patch.operationId);assert.equal(await codeHash(),base.meta.codeHash,'Runtime code changed; content publisher cannot deploy code changes');
+ const dir=candidatePath(patch.operationId);try{await fs.access(dir);throw Error('Candidate exists. Use a new operationId; candidate files are immutable.');}catch(e){if(e.code!=='ENOENT')throw e;}
+ const temp=path.join(state,'preparing-'+randomBytes(8).toString('hex'));await fs.mkdir(temp,{recursive:true});
+ try{
+  const uploads=[],photos=[];const files=structuredClone(base.meta.files);
+  for(const photo of patch.photos||[]){
+   assert.ok(typeof photo.caption==='string','Provide photo caption');
+   const file=await fs.realpath(path.resolve(path.dirname(input),photo.file));assert.ok(file.startsWith(path.dirname(input)+path.sep),'Photo must be inside input folder');
+   const variants=JSON.parse(python(['image',file,path.join(temp,'images')]));
+   const entries=variants.map(v=>{const url='/media/tournaments/'+v.name;const key=`releases/${patch.operationId}/media/${v.name}`;files[url]={key,type:'image/webp',private:true,sha256:v.name.slice(0,-5)};uploads.push({file:'images/'+v.name,url});return {url,width:v.width,height:v.height,bytes:v.bytes};});
+   photos.push({url:entries.at(-1).url,caption:photo.caption,variants:entries});
+  }
+  const data=applyPatch(base.data,patch,photos);validate(data,files);
+  await save(path.join(temp,'club.json'),data);files['/api/club']={key:`releases/${patch.operationId}/private/data/club.json`,private:true,type:'application/json; charset=utf-8',sha256:hash(await fs.readFile(path.join(temp,'club.json')))};uploads.push({file:'club.json',url:'/api/club'});
+  const unique=[...new Map(uploads.map(u=>[u.url,u])).values()];
+  const plan={schema:1,operationId:patch.operationId,baseVersion:base.version.id,baseDataHash:base.meta.files['/api/club'].sha256,codeHash:base.meta.codeHash,files,uploads:unique,patch};plan.fingerprint=hash(plan);
+  await save(path.join(temp,'plan.json'),plan);await save(path.join(temp,'review.json'),diffSummary(base.data,data,patch));await save(path.join(temp,'base.json'),base);
+  await fs.mkdir(path.dirname(dir),{recursive:true});await fs.rename(temp,dir);
+  console.log(JSON.stringify({candidate:patch.operationId,fingerprint:plan.fingerprint,review:path.relative(root,path.join(dir,'review.json')),next:'preview candidate, then publish candidate --confirm fingerprint'}));
+ }catch(e){await fs.rm(temp,{recursive:true,force:true});throw e;}
+}
+async function loadCandidate(name){const dir=candidatePath(name),plan=await read(path.join(dir,'plan.json'));const {fingerprint,...rest}=plan;assert.equal(hash(rest),fingerprint,'Candidate changed');assert.equal(await codeHash(),plan.codeHash,'Runtime code changed');for(const u of plan.uploads)assert.equal(hash(await fs.readFile(path.join(dir,u.file))),plan.files[u.url].sha256,'Candidate file changed');validate(await read(path.join(dir,'club.json')),plan.files);return {dir,plan};}
+async function preview(){
+ const {dir,plan}=await loadCandidate(args[0]);const local=path.join(dir,'preview');
+ for(const [url,f] of Object.entries(plan.files)){
+  const relative=url==='/api/club'?'private/data/club.json':f.private?'private'+url:url==='/'?'dist/client/index.html':'dist/client'+url;
+  assert.ok(!relative.includes('..'));const dest=path.join(local,relative);let bytes;
+  const u=plan.uploads.find(u=>u.url===url);if(u)bytes=await fs.readFile(path.join(dir,u.file));else {try{bytes=await fs.readFile(dest);}catch{}if(!bytes||hash(bytes)!==f.sha256)bytes=(await cloud.get(f.key))?.bytes;}
+  assert.ok(bytes);assert.equal(hash(bytes),f.sha256);await fs.mkdir(path.dirname(dest),{recursive:true});await fs.writeFile(dest,bytes);
+ }
+ const {createServer}=await import('../server/index.mjs');const {makeConfig,issueSession}=await import('../server/auth.mjs');const auth=makeConfig(randomBytes(32).toString('hex'));
+ const server=await createServer({root:local,config:auth,secureCookie:false,trustProxy:false,origin:'http://127.0.0.1:4180'});
+ // Local preview is loopback-only and intentionally preauthenticated. Never deployed.
+ server.prependListener('request',req=>{req.headers.cookie='out_session='+issueSession(auth,Date.now(),3600000);});
+ server.listen(4180,'127.0.0.1',()=>console.log('Preview: http://127.0.0.1:4180/#/tournament/'+plan.patch.eventId+' (Ctrl+C to stop)'));
+}
+async function passwordInput(){
+ if(process.env.OUT_PASSWORD_FILE)return (await fs.readFile(process.env.OUT_PASSWORD_FILE,'utf8')).trim();
+ if(!process.stdin.isTTY)throw Error('Run publish/verify in a terminal to enter the site password privately.');
+ process.stdout.write('Пароль сайта (ввод скрыт): ');readline.emitKeypressEvents(process.stdin);process.stdin.setRawMode(true);process.stdin.resume();
+ return new Promise((resolve,reject)=>{let value='';const finish=()=>{process.stdin.off('keypress',key);process.stdin.setRawMode(false);process.stdin.pause();process.stdout.write('\n');};const key=(text,k)=>{if(k.name==='return'){finish();resolve(value);}else if(k.ctrl&&k.name==='c'){finish();reject(Error('Cancelled'));}else if(k.name==='backspace')value=value.slice(0,-1);else if(text&&!k.ctrl&&!k.meta)value+=text;};process.stdin.on('keypress',key);});
+}
+async function checkSite(plan,password,tag){
+ let cookie='';
+ const request=async(url,method='GET',body)=>{
+  if(tag){const r=await cloud.invoke(tag,{url,httpMethod:method,headers:{Origin:config.origin,'Content-Type':'application/json',Cookie:cookie},body:JSON.stringify(body||{}),requestContext:{identity:{sourceIp:'out-operator-validation'}}});return {status:r.statusCode,headers:r.headers||{},bytes:Buffer.from(r.body||'',r.isBase64Encoded?'base64':'utf8')};}
+  const r=await fetch(config.origin+url,{method,headers:{Origin:config.origin,'Content-Type':'application/json',Cookie:cookie},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(60000)});return {status:r.status,headers:Object.fromEntries(r.headers),bytes:Buffer.from(await r.arrayBuffer())};
+ };
+ assert.equal((await request('/api/club')).status,401,'Anonymous access is open');
+ const login=await request('/api/login','POST',{password});assert.equal(login.status,200,'Site login failed');cookie=(login.headers['Set-Cookie']||login.headers['set-cookie']||'').split(';')[0];assert.ok(cookie.startsWith('out_session='),'Missing session');
+ try {
+  assert.equal(JSON.parse((await request('/api/session')).bytes).authenticated,true,'Session not retained');
+  for(const u of [{url:'/api/club'},...plan.uploads.filter(u=>u.url.startsWith('/media/'))]){const r=await request(u.url);assert.equal(r.status,200,'Private route failed');assert.equal(hash(r.bytes),plan.files[u.url].sha256,'Published content mismatch');}
+  assert.equal((await request('/')).status,200,'Public page failed');
+ }finally{assert.equal((await request('/api/logout','POST',{})).status,200,'Logout failed');}
+ assert.equal((await request('/api/club')).status,401,'Logged-out token still works');
+ cookie='';for(const u of plan.uploads.filter(u=>u.url.startsWith('/media/')))assert.equal((await request(u.url)).status,401,'Media accessible without login');
+}
+async function publish(){
+ const {dir,plan}=await loadCandidate(args[0]);assert.equal(args[1],'--confirm','Require owner approval');assert.equal(args[2],plan.fingerprint,'Approve exact fingerprint');
+ const journalKey=`operator/operations/${plan.operationId}.json`;const existing=await cloud.json(journalKey);
+ if(existing){assert.equal(existing.value.fingerprint,plan.fingerprint,'operationId already used');if(existing.value.status==='published'&&(await cloud.live()).id===existing.value.versionId){console.log('Already published: '+existing.value.versionId);return;}throw Error('An earlier attempt exists. Run recover with the candidate ID.');}
+ const password=await passwordInput();
+ const lock=await cloud.acquire({operationId:plan.operationId,fingerprint:plan.fingerprint,baseVersion:plan.baseVersion});let versionId,releaseSafe=false,activationAttempted=false;const journal={operationId:plan.operationId,fingerprint:plan.fingerprint,baseVersion:plan.baseVersion,status:'preparing',lockOwner:lock.owner};
+ try {
+  const a=await active();assert.equal(a.version.id,plan.baseVersion,'Stale candidate');assert.equal(a.meta.files['/api/club'].sha256,plan.baseDataHash,'Stale data');
+  await cloud.put(journalKey,JSON.stringify(journal));
+  for(const u of plan.uploads){const f=plan.files[u.url];await cloud.immutable(f.key,await fs.readFile(path.join(dir,u.file)),f.type);}
+  const pkg=path.join(dir,'package');for(const file of sources){await fs.mkdir(path.dirname(path.join(pkg,file)),{recursive:true});await fs.copyFile(file,path.join(pkg,file));}
+  await save(path.join(pkg,'serverless/files.json'),plan.files);const zip=path.join(dir,'function.zip');python(['zip',pkg,zip]);
+  const v=JSON.parse(cloud.yc(['serverless','function','version','create','--function-id',config.functionId,'--runtime',a.version.runtime,'--entrypoint',a.version.entrypoint,'--memory',a.version.resources.memory+'B','--execution-timeout',a.version.execution_timeout,'--concurrency',String(a.version.concurrency||1),'--service-account-id',config.serviceAccountId,'--source-path',zip,'--environment',`BUCKET=${config.bucket},PUBLIC_ORIGIN=${config.origin}`,'--tags','candidate-'+plan.operationId,'--no-logging']));versionId=v.id;
+  const meta={schema:1,versionId,origin:config.origin,bucket:config.bucket,releaseId:plan.operationId,codeHash:plan.codeHash,files:plan.files,parentVersion:plan.baseVersion};
+  await cloud.immutable(`operator/versions/${versionId}.json`,JSON.stringify(meta),'application/json');
+  Object.assign(journal,{versionId,status:'candidate'});await cloud.put(journalKey,JSON.stringify(journal));await checkSite(plan,password,'candidate-'+plan.operationId);await cloud.assertBase(plan.baseVersion);
+  journal.status='activating';await cloud.put(journalKey,JSON.stringify(journal));activationAttempted=true;await activateChecked(cloud,plan.baseVersion,versionId,()=>checkSite(plan,password));
+  journal.status='published';journal.publishedAt=new Date().toISOString();await cloud.put(journalKey,JSON.stringify(journal));await save(path.join(dir,'receipt.json'),journal);
+  releaseSafe=true;console.log(JSON.stringify({published:versionId,url:config.origin+'/#/tournament/'+plan.patch.eventId,rollback:plan.baseVersion,note:'Login, data hashes, new photos and logout verified. Also review the mobile layout.'}));
+ }catch(e){
+  try {const live=await cloud.live();if(!activationAttempted||(live.id===plan.baseVersion&&!e.activationUncertain)){journal.status=e.rolledBack?'rolled-back':'aborted';releaseSafe=true;}else if(live.id===versionId){journal.status='verification-uncertain';}else journal.status='external-change';await cloud.put(journalKey,JSON.stringify(journal));}catch{}
+  throw e;
+ }finally{if(releaseSafe)await cloud.release(lock);else console.error('Publisher lock retained: run recover before another publication.');}
+}
+
+async function rollback(){
+ const op=id(args[0]);const j=await cloud.json(`operator/operations/${op}.json`);assert.ok(j?.value.versionId,'No published candidate');assert.equal(args[1],'--confirm');assert.equal(args[2],j.value.versionId,'Confirm current candidate version ID');
+ const password=await passwordInput();const lock=await cloud.acquire();let safe=false;try{await cloud.assertBase(j.value.versionId);const old=await cloud.json(`operator/versions/${j.value.baseVersion}.json`);assert.ok(old);cloud.activate(j.value.baseVersion);await cloud.assertBase(j.value.baseVersion);await checkSite({files:old.value.files,uploads:[]},password);safe=true;j.value.status='rolled-back';await cloud.put(`operator/operations/${op}.json`,JSON.stringify(j.value));console.log('Restored '+j.value.baseVersion);}finally{if(safe)await cloud.release(lock);}
+}
+async function recover(){
+ const {plan}=await loadCandidate(args[0]);let j=await cloud.json(`operator/operations/${plan.operationId}.json`);const lock=await cloud.json('operator/publish-lock.json');if(!j&&lock?.value.operationId===plan.operationId)j={value:{...lock.value,lockOwner:lock.value.owner,status:'preparing'}};assert.ok(j,'No journal');assert.equal(j.value.fingerprint,plan.fingerprint);const live=await cloud.live();
+ console.log(JSON.stringify({liveVersion:live.id,operation:j.value,lock:lock?.value||null,next:'After confirming the previous publisher is stopped: recover ID --confirm-stopped'}));
+ if(args[1]!=='--confirm-stopped')return;
+ if(lock)assert.equal(lock.value.owner,j.value.lockOwner,'Another publisher owns lock');
+ if(live.id===j.value.versionId){await checkSite(plan,await passwordInput());j.value.status='published';}
+ else if(live.id===j.value.baseVersion){j.value.status='aborted';}
+ else throw Error('Another release is live. Do not change it or clear the lock.');
+ await cloud.put(`operator/operations/${plan.operationId}.json`,JSON.stringify(j.value));if(lock)await cloud.release(lock.value);
+ console.log('Recovered state: '+j.value.status+'. Never reuse an aborted operation ID; prepare a new one.');
+}
+try {
+ if(command==='status'){const v=await cloud.live();console.log(JSON.stringify({origin:config.origin,bucket:config.bucket,liveVersion:v.id,operatorReady:!!await cloud.json(`operator/versions/${v.id}.json`)}));}
+ else if(command==='bootstrap')await bootstrap();else if(command==='pull')await pull();else if(command==='prepare')await prepare();else if(command==='preview')await preview();else if(command==='verify'){const {plan}=await loadCandidate(args[0]);await checkSite(plan,await passwordInput());console.log('Verified.');}else if(command==='publish')await publish();else if(command==='rollback')await rollback();else if(command==='recover')await recover();else console.log('OUT operator: status | pull | prepare private/inbox/.../patch.json | preview ID | publish ID --confirm HASH | rollback ID --confirm VERSION | recover ID [--confirm-stopped]');
+}catch(e){console.error('STOP:',String(e.message).replace(/t1\.[A-Za-z0-9._-]+/g,'<REDACTED>'));process.exitCode=1;}

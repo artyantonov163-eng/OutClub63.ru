@@ -12,3 +12,7 @@ verification/
 
 serverless/files.json
 function.zip
+
+.venv/
+__pycache__/
+*.pyc
