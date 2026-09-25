@@ -18,3 +18,9 @@ test('IAM parsing accepts CLI JSON and never includes malformed tokens in errors
  for(const raw of ['t1.fixture-value',JSON.stringify({iam_token:'t1.fixture-value'})]){const c=new Cloud({});c.yc=()=>raw;await c.auth();assert.equal(c.token,'t1.fixture-value');}
  const c=new Cloud({});c.yc=()=>JSON.stringify({iam_token:'bad secret\nvalue'});await assert.rejects(c.auth(),e=>!e.message.includes('secret')&&e.message.includes('Could not obtain'));
 });
+
+ test('storage requests preserve strong ETags for conditional lock release',async()=>{
+ const {Cloud}=await import('../scripts/operator/cloud.mjs');const original=globalThis.fetch;const seen=[];
+ globalThis.fetch=async(url,options)=>{seen.push(options);return options.method==='DELETE'?new Response(null,{status:204}):new Response(JSON.stringify({owner:'ours'}),{headers:{etag:'"strong-lock"'}});};
+ try{const c=new Cloud({bucket:'test'});c.token='fixture';await c.release({owner:'ours'});assert.equal(seen[0].headers['Accept-Encoding'],'identity');assert.equal(seen[1].headers['If-Match'],'strong-lock');}finally{globalThis.fetch=original;}
+ });

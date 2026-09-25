@@ -14,7 +14,7 @@ export class Cloud {
   catch{this.token=null;throw Error('Could not obtain an IAM token. Sign in using yc init.');}
  }
  async request(key,options={}){
-  await this.auth();const r=await fetch(`https://storage.yandexcloud.net/${this.config.bucket}/${key.split('/').map(encodeURIComponent).join('/')}`,{...options,headers:{Authorization:`Bearer ${this.token}`,...options.headers},signal:AbortSignal.timeout(60000)});return r;
+  await this.auth();const r=await fetch(`https://storage.yandexcloud.net/${this.config.bucket}/${key.split('/').map(encodeURIComponent).join('/')}`,{...options,headers:{Authorization:`Bearer ${this.token}`,'Accept-Encoding':'identity',...options.headers},signal:AbortSignal.timeout(60000)});return r;
  }
  async get(key){const r=await this.request(key);if(r.status===404)return null;if(!r.ok)throw Error(`Storage GET failed (${r.status}): ${key}`);return {bytes:Buffer.from(await r.arrayBuffer()),etag:r.headers.get('etag')};}
  async json(key){const r=await this.get(key);if(!r)return null;return {...r,value:JSON.parse(r.bytes)};}
@@ -46,7 +46,8 @@ export class Cloud {
  }
  async release(lock){
   const state=await this.json('operator/publish-lock.json');if(state?.value.owner!==lock.owner)throw Error('Publisher lock ownership changed');
-  const r=await this.request('operator/publish-lock.json',{method:'DELETE',headers:{'If-Match':state.etag}});if(!r.ok)throw Error('Could not release publisher lock');
+  // Yandex Storage DELETE expects the bare ETag; compressed GETs weaken it.
+  const r=await this.request('operator/publish-lock.json',{method:'DELETE',headers:{'If-Match':state.etag.replace(/^"|"$/g,'')}});if(!r.ok)throw Error('Could not release publisher lock');
  }
  activate(id){this.yc(['serverless','function','version','set-tag',id,'--tag',this.config.liveTag]);}
 }

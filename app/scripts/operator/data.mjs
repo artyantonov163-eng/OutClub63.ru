@@ -21,7 +21,7 @@ export function validate(d,files) {
  }
  if(files)for(const url of mediaUrls(d)){assert.ok(url.startsWith('/media/')&&!url.includes('..'),'Unsafe media URL');assert.ok(files[url]?.private,'Missing protected media: '+url);}
 }
-const editable=['name','date','endDate','format','category','venue','description'];
+const editable=['name','date','endDate','format','category','venue','description','coverageNote'];
 export function applyPatch(base,patch,photos=[]) {
  assert.match(patch.operationId||'',/^[a-z0-9][a-z0-9-]{2,39}$/,'Provide stable operationId');
  assert.ok(['new','results','photos'].includes(patch.mode),'Unknown mode');
@@ -56,6 +56,7 @@ export function applyPatch(base,patch,photos=[]) {
  }
  for(const photo of photos){assert.ok(!t.photos.some(p=>p.url===photo.url),'Duplicate photo');t.photos.push({url:photo.url,caption:photo.caption});d.imageVariants||={};d.imageVariants[photo.url]=photo.variants;}
  if(photos.length)t.cover=undefined;
+ if(d.coverage.notes)d.coverage.notes=d.coverage.notes.map(note=>/^Данные (?:на |обновлены )/.test(note)?`Данные обновлены ${patch.updatedAt.slice(0,10)}. Это сохранённый снимок, без автоматического обновления.`:note);
  d.updatedAt=patch.updatedAt;d.coverage.tournaments=d.tournaments.length;d.coverage.completedTournaments=d.tournaments.filter(t=>t.status==='completed').length;d.coverage.matches=d.tournaments.reduce((s,t)=>s+(t.matches?.length||0),0);
  validate(d);return d;
 }
