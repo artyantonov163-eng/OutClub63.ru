@@ -3440,3 +3440,12 @@ html,body,#root{background:#111614}
 .masked-avatar{display:inline-flex;align-items:center;justify-content:center;background:#fff;overflow:hidden;position:relative;flex:none}
 .masked-avatar img.portrait-mask{height:135%;width:auto;max-width:none;flex:none;object-fit:contain;transform:translateY(8%)}
 @media(max-width:630px){.rank27-photo img.portrait-mask{height:136px;max-height:136px}}
+
+/* Permanent attendance honor, not a championship title or ranking bonus. */
+.season-attendance{display:inline-flex;align-items:center;gap:3px;padding:3px 6px;margin-left:5px;margin-top:4px;border:1px solid #d9fd3988;border-radius:6px;background:#202a18;color:#d9fd39;font-size:11px;line-height:1;letter-spacing:0;vertical-align:middle;white-space:nowrap}
+.season-attendance b{font-weight:800}
+.rank27-leadtext .season-attendance{margin-left:0;margin-top:7px;width:max-content}
+.rank27-leadtext .season-attendance b{font-size:11px}
+.hero-stats .season-attendance{margin-left:0;color:#d9fd39;font-size:11px;line-height:1}
+.attendance-mobile{display:none}
+@media(max-width:630px){.attendance-desktop{display:none}.attendance-mobile{display:flex;width:max-content;margin:4px 0 0}.rank27-leader{min-height:160px}}
