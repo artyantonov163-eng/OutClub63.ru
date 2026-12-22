@@ -1,3 +1,4 @@
+import { activeSeasonDate, ranking, race, archive2026, eventEnd, finalsCutoff } from "./ranking2027.mjs";
 import { InstallBanner, InstallMenuButton } from "./InstallPrompt.jsx";
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -88,12 +89,9 @@ function Brand({ compact = false }) {
       aria-label="OUT Club — рейтинг"
     >
       <span className="brand-mark">
-        <ClubImage src="/assets/out-logo.webp" alt="" />
+        <ClubImage src="/assets/out-2027.svg" alt="OUT Tennis Club" />
       </span>
-      <span>
-        <strong>OUT</strong>
-        <small>TENNIS CLUB</small>
-      </span>
+
     </a>
   );
 }
@@ -142,7 +140,7 @@ function Login({ onLogin }) {
       </header>
       <div className="login-layout">
         <div className="login-story">
-          <p className="eyebrow">OUT CLUB TOUR · 2026</p>
+          <p className="eyebrow">OUT CLUB TOUR · 2027</p>
           <h1>Out Tennis Club</h1>
           <p className="login-lead">Попасть могут не все</p>
           <div className="login-lines">
@@ -400,172 +398,43 @@ function Category({ tournament }) {
   );
 }
 function Ranking({ club }) {
-  const [search, setSearch] = useState("");
-  const players = [...club.players].sort((a, b) => a.rank - b.rank),
-    visible = players.filter((p) =>
-      [p.name, ...(p.aliases || [])].some((name) =>
-        name
-          .toLocaleLowerCase("ru")
-          .replaceAll("ё", "е")
-          .includes(search.toLocaleLowerCase("ru").replaceAll("ё", "е")),
-      ),
-    );
-  const completed = club.tournaments.filter((t) => t.status === "completed"),
-    latest = [...completed].sort((a, b) =>
-      (b.date || "").localeCompare(a.date || ""),
-    )[0];
-  return (
-    <>
-      <section className="ranking-hero">
-        <div className="container">
-          <div className="ranking-title">
-            <div>
-              <p className="eyebrow">OUT CLUB TOUR · {club.season}</p>
-              <h1>
-                ИГРА ЗА
-                <br className="only-mobile" /> ПЕРВОЕ МЕСТО.
-              </h1>
-            </div>
-            <div className="hero-counter">
-              <strong>{players.length}</strong>
-              <span>
-                ИГРОКОВ
-                <br />В РЕЙТИНГЕ
-              </span>
-            </div>
-          </div>
-          <div className="podium">
-            {players.slice(0, 3).map((p) => (
-              <a
-                className={"podium-player podium-" + p.rank}
-                key={p.id}
-                href={"#/player/" + p.id}
-              >
-                <span className="podium-rank">0{p.rank}</span>
-                <div className="podium-photo">
-                  {p.portrait || p.photo ? (
-                    <ClubImage
-                      src={p.portrait || p.photo}
-                      className={p.portrait ? "cutout" : ""}
-                      alt={p.name}
-                    />
-                  ) : (
-                    <Avatar player={p} />
-                  )}
-                </div>
-                <div className="podium-info">
-                  <span className="podium-name">{p.name}</span>
-                  <strong>{number(p.points)}</strong>
-                  <span>ОЧКОВ</span>
-                </div>
-                <ArrowUpRight className="podium-arrow" size={22} />
-              </a>
-            ))}
-          </div>
-        </div>
-      </section>
-      <main className="container ranking-main">
-        <section>
-          <SectionHeading
-            title="РЕЙТИНГ СЕЗОНА"
-            subtitle="Каждый турнир — часть твоей истории."
-          >
-            <Search
-              value={search}
-              onChange={setSearch}
-              placeholder="Найти игрока"
-            />
-          </SectionHeading>
-          <div className="table-wrap">
-            <table className="ranking-table">
-              <thead>
-                <tr>
-                  <th>МЕСТО</th>
-                  <th>ИГРОК</th>
-                  <th>ОЧКИ</th>
-                  <th>ТУРНИРЫ</th>
-                  <th aria-label="Профиль" />
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((p) => (
-                  <tr key={p.id}>
-                    <td className="rank-number">
-                      {p.rank <= 3 ? (
-                        <span className="rank-medal">{p.rank}</span>
-                      ) : (
-                        p.rank
-                      )}
-                    </td>
-                    <td>
-                      <a href={"#/player/" + p.id} className="player-cell">
-                        <Avatar player={p} />
-                        <span>{p.name}</span>
-                      </a>
-                    </td>
-                    <td className="points-number">{number(p.points)}</td>
-                    <td className="appearances-number">{p.results.length}</td>
-                    <td>
-                      <a
-                        className="row-link"
-                        href={"#/player/" + p.id}
-                        aria-label={"Профиль: " + p.name}
-                      >
-                        <ArrowUpRight size={20} />
-                      </a>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {!visible.length && (
-            <Empty title="Игрок не найден" text="Попробуйте другое имя." />
-          )}
-          <p className="source-note">
-            <Clock size={15} />
-            Обновлено {formatDate(club.updatedAt)}
-            <a href="#/rules">
-              Как считается рейтинг <ArrowUpRight size={14} />
-            </a>
-          </p>
+  const [search,setSearch]=useState(""), [view,setView]=useState("ranking");
+  const today=activeSeasonDate(), year=Number(today.slice(0,4));
+  const ranked=ranking(club,today), raced=race(club,today), archived=archive2026(club);
+  const rows=view==="race"?raced:view==="archive"?archived:ranked;
+  const matched=rows.filter(p=>[p.name,...(p.aliases||[])].some(name=>name.toLocaleLowerCase("ru").replaceAll("ё","е").includes(search.toLocaleLowerCase("ru").replaceAll("ё","е"))));
+  const visible=view==="defense"?matched.filter(p=>p.next||p.finals.length).sort((a,b)=>(a.next?.expiry||"9999").localeCompare(b.next?.expiry||"9999")||(b.next?.points||0)-(a.next?.points||0)):matched;
+  const closest=ranked.flatMap(p=>p.active.filter(r=>r.expiry&&r.expiry>today)).sort((a,b)=>a.expiry.localeCompare(b.expiry))[0];
+  const repeated=(p)=>p.rank!=null&&rows.filter(r=>r.rank===p.rank).length>1;
+  return <>
+    <section className="rank27-hero"><div className="container">
+      <p className="eyebrow">OUT CLUB TOUR / SAMARA</p>
+      <h1>OUT CLUB <em>{year}.</em></h1>
+      <p>Сезон новой эры. Лидеры, гонка, защита очков — вся история игры.</p>
+      <div className="rank27-chips"><span>{club.players.length} игроков</span><span>{club.tournaments.filter(t=>t.status==="completed").length} турниров в архиве</span></div>
+    </div></section>
+    <main className="container rank27-main">
+      <div className="rank27-tabs" role="tablist" aria-label="Виды рейтинга">
+        {[["ranking","Рейтинг 52 недель","Положение в клубе"],["race","Гонка "+year,"8 мест в Finals"],["defense","Защита очков","Очередь списания"],["archive","Архив 2026","Итоги первого сезона"]].map(([key,title,desc])=><button key={key} role="tab" aria-selected={view===key} className={view===key?"active":""} onClick={()=>setView(key)}>{title}<small>{desc}</small></button>)}
+      </div>
+      {view==="ranking"&&<div className="rank27-leaders">{ranked.slice(0,3).map(p=><a className="rank27-leader" key={p.id} href={"#/player/"+p.id}><div className="rank27-leadtext"><b className="rank27-position">{p.rank}</b><div><strong>{p.name}</strong><b className="rank27-points">{number(p.points)}</b><small>Очков в рейтинге</small></div></div><div className="rank27-photo">{p.portrait||p.photo?<ClubImage src={p.portrait||p.photo} alt={p.name}/>:<Users weight="thin" size={68}/>}</div></a>)}</div>}
+      <div className="rank27-grid">
+        <section className="rank27-card">
+          <div className="rank27-cardhead"><div><h2>{view==="race"?"Гонка "+year:view==="defense"?"Очки к защите":view==="archive"?"Итоговый рейтинг 2026":"Рейтинг клуба"}</h2><p>{view==="race"?"Девять лучших обычных турниров календарного года.":view==="defense"?"Ближайшие истекающие начисления.":view==="archive"?"История 2026 сохранена по прежней шкале.":"Расчёт на "+formatDate(today,{day:"numeric",month:"long",year:"numeric"})+" · 9 лучших + Finals"}</p></div><Search value={search} onChange={setSearch} placeholder="Найти игрока"/></div>
+          <div className="rank27-tablewrap"><table className="rank27-table"><thead><tr>{view==="defense"?<><th>Игрок</th><th>Турнир</th><th>Списание</th><th>Очки</th></>:<><th>№</th><th>Игрок</th><th className="rank27-hide-phone">Турниров</th><th>Очки</th>{view==="ranking"&&<th>Защита</th>}</>}</tr></thead><tbody>
+          {visible.map(p=>view==="defense"?<tr key={p.id}><td><a className="rank27-person" href={"#/player/"+p.id}><Avatar player={p}/><span>{p.name}</span></a></td><td>{p.next?.name||"Finals"}</td><td>{p.next?formatDate(p.next.expiry):"Перед Finals"}</td><td className="rank27-exp">{number(p.next?.points??p.finals.reduce((s,r)=>s+r.points,0))}</td></tr>:<tr className={view==="race"&&p.rank!=null&&p.rank+rows.filter(r=>r.rank===p.rank).length-1<=8?"qualifies":""} key={p.id}><td className="rank27-num">{p.rank??"—"}{repeated(p)&&" ="}</td><td><a className="rank27-person" href={"#/player/"+p.id}><Avatar player={p}/><span>{p.name}</span></a></td><td className="rank27-hide-phone">{p.played}</td><td className="rank27-score">{number(p.points)}</td>{view==="ranking"&&<td className="rank27-exp">{p.next?number(p.next.points):p.finals.length?"Finals":"—"}</td>}</tr>)}
+          </tbody></table></div>
+          {!visible.length&&<Empty title="Пока нет данных"/>}
+          <p className="rank27-note">{view==="race"?(raced.some(p=>p.played)?"Первые восемь мест — зона квалификации. При полном равенстве на границе допуска решает дополнительный матч.":"Нет результатов нового сезона; места не присваиваются."):view==="defense"?"Изменение общего рейтинга зависит от зачётной девятки. Очки Finals снимаются перед новым итоговым турниром.":view==="archive"?"При равных очках выше игрок с меньшим числом турниров. Новая формула не изменяет сумму сезона 2026.":"При равенстве очков выше игрок с меньшим количеством турниров; затем сравниваются лучшие результаты."}</p>
         </section>
-        <aside className="ranking-aside">
-          {latest && (
-            <>
-              <div className="aside-eyebrow">
-                <Trophy size={23} weight="duotone" />
-                ПОСЛЕДНИЙ ТУРНИР
-              </div>
-              <h2>{latest.name}</h2>
-              <Category tournament={latest} />
-              <p className="aside-date">{formatDate(latest.date)}</p>
-              <a className="text-link" href={"#/tournament/" + latest.id}>
-                Смотреть результаты
-                <ArrowRight size={20} />
-              </a>
-              {latest.photos?.[0] && (
-                <ClubImage
-                  className="aside-photo"
-                  src={latest.photos[0].url}
-                  alt={latest.photos[0].caption || latest.name}
-                  loading="lazy"
-                />
-              )}
-            </>
-          )}
-          <div className="aside-club">
-            <TennisBall size={32} />
-            <p>
-              Больше, чем счёт.
-              <br />
-              <strong>Наш клуб. Наша игра.</strong>
-            </p>
-          </div>
+        <aside className="rank27-side">
+          <section className="rank27-card rank27-panel"><p className="eyebrow">OUT CLUB FINALS {year}</p><strong>8 мест</strong><p>Гонка показывает результаты текущего календарного года.</p><button className="rank27-action" onClick={()=>setView("race")}>Посмотреть гонку</button></section>
+          <section className="rank27-card rank27-panel"><h3>Ближайшее списание</h3><strong>{closest?formatDate(closest.expiry):"—"}</strong><p>{closest?.name||"Даты обычных начислений истекли"}</p><button className="rank27-action outline" onClick={()=>setView("defense")}>Защита очков</button></section>
+          <section className="rank27-card rank27-panel"><h3>Новая система</h3><p><b>9 лучших + Finals</b><br/>Девять обычных результатов за 52 недели, Finals сверх лимита.</p><p><b>Категории OCT</b><br/>8–11: 250; 12–15: 500; 16: 1000.</p><p><b>Защита очков</b><br/>Старые очки истекают независимо от участия; новые рассчитываются по категории нового турнира.</p><a className="rank27-action outline" href="#/rules">Регламент</a></section>
         </aside>
-      </main>
-    </>
-  );
+      </div>
+    </main>
+  </>;
 }
 function Players({ club }) {
   const [search, setSearch] = useState(""),
@@ -608,7 +477,7 @@ function Players({ club }) {
       <div className="player-grid">
         {players.map((p) => (
           <a className="player-card" href={"#/player/" + p.id} key={p.id}>
-            <span className="card-rank">{String(p.rank).padStart(2, "0")}</span>
+            <span className="card-rank">{p.rank}</span>
             <div className="player-card-photo">
               {p.portrait || p.photo ? (
                 <ClubImage
@@ -629,7 +498,7 @@ function Players({ club }) {
               <ArrowUpRight size={23} />
               <p>
                 <strong>{number(p.points)}</strong> очков <span>·</span>{" "}
-                {tournamentsCount(p.results.length)}
+                {tournamentsCount(p.played ?? p.results.length)}
               </p>
             </div>
           </a>
@@ -737,6 +606,7 @@ function Player({ club, id }) {
     .sort((a, b) =>
       (b.tournament.date || "").localeCompare(a.tournament.date || ""),
     );
+  const info=ranking(club).find(p=>p.id===id), raceInfo=race(club).find(p=>p.id===id);
   const single = results.filter((r) => r.tournament.format === "singles"),
     pairs = results.filter((r) => r.tournament.format === "doubles");
   return (
@@ -748,7 +618,7 @@ function Player({ club, id }) {
             ИГРОКИ / ПРОФИЛЬ
           </a>
           <div className="hero-number" aria-hidden="true">
-            {String(player.rank).padStart(2, "0")}
+            {player.rank}
           </div>
           <div
             className={`player-title ${player.name.length > 5 ? "long-name" : ""}`}
@@ -779,12 +649,12 @@ function Player({ club, id }) {
                 <strong>{player.rank}</strong>
               </div>
               <div>
-                <span>ОЧКИ СЕЗОНА</span>
+                <span>РЕЙТИНГ 52 НЕДЕЛЬ</span>
                 <strong>{number(player.points)}</strong>
               </div>
               <div>
                 <span>ТУРНИРЫ</span>
-                <strong>{player.results.length}</strong>
+                <strong>{player.played ?? player.results.length}</strong>
               </div>
             </div>
           </div>
@@ -809,6 +679,7 @@ function Player({ club, id }) {
         id="profile-panel"
         aria-labelledby={`profile-tab-${tab}`}
       >
+        {tab === "overview" && <section className="rank27-profile-summary rank27-card rank27-panel"><h3>Сезон {club.season}</h3><p><b>Гонка:</b> {number(raceInfo?.points??0)} очков · <b>Ближайшая защита:</b> {info?.next?info.next.name+" — "+number(info.next.points)+" ("+formatDate(info.next.expiry)+")":"—"}</p><div className="rank27-tablewrap"><table className="rank27-table"><thead><tr><th>Турнир</th><th>Очки</th><th>Истекает</th><th>Статус</th></tr></thead><tbody>{info?.ledger.slice().reverse().map(r=><tr key={r.id}><td><a href={"#/tournament/"+r.id}>{r.name}</a></td><td>{r.points}</td><td>{r.expiry?formatDate(r.expiry):"Перед Finals"}</td><td>{!info.active.some(x=>x.id===r.id)?"Истёк":info.counted.some(x=>x.id===r.id)?"В зачёте":"Вне топ-9"}</td></tr>)}</tbody></table></div></section>}
         {tab === "overview" && player.bio && <PlayerBio bio={player.bio} />}
         {tab === "stats" ? (
           <>
@@ -1587,10 +1458,13 @@ function Rules({ club }) {
       </p>
       <section>
         <h2>КАК СЧИТАЮТСЯ ОЧКИ</h2>
-        {club.rules.summary.map((r, i) => (
-          <p key={i}>{r}</p>
-        ))}
-        <CoverageNote text={club.rules.ratingNote} />
+        <p>Рейтинг: девять лучших обычных турниров за предыдущие 52 недели плюс OUT Finals отдельно. Гонка: девять лучших обычных турниров календарного года, с нуля 1 января. Восемь первых игроков квалифицируются в Finals.</p>
+        <p>Категория одиночного турнира: 8–11 участников — OCT 250, 12–15 — OCT 500, 16 — OCT 1000. Парные и серебряные турниры сохраняют прежние клубные начисления.</p>
+        <div className="rank27-tablewrap"><table className="rank27-table"><thead><tr><th>Раунд</th><th>250</th><th>500</th><th>1000</th></tr></thead><tbody>{[["Победа",250,500,1000],["Финал",165,330,650],["Полуфинал",100,200,400],["Четвертьфинал",50,100,200],["1/8 финала",25,50,100]].map(row=><tr key={row[0]}>{row.map((v,i)=><td key={i}>{v}</td>)}</tr>)}</tbody></table></div>
+        <p>Начисляется результат достигнутой стадии, а не сумма всех выигранных раундов. Для нестандартного формата и квалификаций действуют отдельно подтверждённые начисления организатора.</p>
+        <p>Finals: 200 за победу в группе, 400 за победу в полуфинале, 500 за победу в финале; максимум 1500. Участие без побед не приносит очков. Старые очки Finals снимаются в понедельник после последнего обычного турнира следующего сезона.</p>
+        <p>При равных очках выше тот, кто сыграл меньше турниров, далее сравниваются лучшие результаты по очереди. При полном равенстве место общее, а на границе допуска в Finals — решающий матч.</p>
+        <p>Очки обычного турнира снимаются через 52 недели от даты окончания, независимо от участия и изменения категории. Архив 2026 неизменен.</p>
       </section>
       <section>
         <h2>ЧТО ЕСТЬ В АРХИВЕ</h2>
@@ -1683,7 +1557,7 @@ export function App() {
           : route.startsWith("/tournament/")
             ? club.tournaments.find((t) => t.id === route.split("/")[2])
                 ?.name || "Турнир"
-            : "Сезон 2026")
+            : "Сезон " + activeSeasonDate().slice(0,4))
       : "OUT Tennis Club";
   }, [route, club]);
   async function logout() {
@@ -1709,15 +1583,16 @@ export function App() {
         </button>
       </main>
     );
+  const displayClub = {...club,season:Number(activeSeasonDate().slice(0,4)),players:ranking(club),tournaments:club.tournaments};
   const parts = route.split("/").filter(Boolean);
   let page;
   if (parts[0] === "ranking") page = <Ranking club={club} />;
-  else if (parts[0] === "players") page = <Players club={club} />;
-  else if (parts[0] === "player") page = <Player club={club} id={parts[1]} />;
-  else if (parts[0] === "tournaments") page = <Tournaments club={club} />;
+  else if (parts[0] === "players") page = <Players club={displayClub} />;
+  else if (parts[0] === "player") page = <Player club={displayClub} id={parts[1]} />;
+  else if (parts[0] === "tournaments") page = <Tournaments club={displayClub} />;
   else if (parts[0] === "tournament")
-    page = <Tournament club={club} id={parts[1]} />;
-  else if (parts[0] === "rules") page = <Rules club={club} />;
+    page = <Tournament club={displayClub} id={parts[1]} />;
+  else if (parts[0] === "rules") page = <Rules club={displayClub} />;
   else page = <NotFound />;
   return (
     <ImageVariants.Provider value={club.imageVariants || {}}>
@@ -1736,7 +1611,7 @@ export function App() {
       >
         К содержимому
       </a>
-      <Header route={route} season={club.season} onLogout={logout} />
+      <Header route={route} season={displayClub.season} onLogout={logout} />
       <InstallBanner />
       {error && (
         <div className="global-error" role="alert">

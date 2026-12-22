@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 410 170" width="410" height="170" role="img" aria-label="OUT Tennis Club">
+<g fill="#ffffff">
+<path fill-rule="evenodd" d="M68 23C30 23 8 49 8 83s23 60 60 60c38 0 60-26 60-60S106 23 68 23ZM68 50c20 0 31 14 31 33s-11 33-31 33c-19 0-31-14-31-33s12-33 31-33Z"/>
+<path d="M142 25h29v70c0 15 9 22 24 22s24-7 24-22V25h29v70c0 32-20 48-53 48s-53-16-53-48Z"/>
+<path d="M258 25h107v28h-39v88h-29V53h-39Z"/>
+</g>
+<circle cx="377" cy="22" r="22" fill="#d5f51c"/>
+<path d="M364 6c9 7 11 26 0 33M390 6c-9 7-11 26 0 33" fill="none" stroke="#27340e" stroke-width="2.5" stroke-linecap="round"/>
+<text x="16" y="165" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" letter-spacing="7" fill="#fff">TENNIS CLUB</text>
+</svg>

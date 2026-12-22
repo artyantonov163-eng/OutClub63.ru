@@ -3314,3 +3314,79 @@ body { background: #fafcf9; }
 .install-platform { display: flex; gap: 4px; padding: 4px; background: #e8eee2; border-radius: 10px; }
 .install-platform button { flex: 1; min-height: 40px; padding: 8px; border-radius: 7px; font-size: 13px; }
 .install-platform button[aria-pressed="true"] { background: #0a392a; color: #fff; }
+
+/* OUT Club 2027: graphite, lime, bright inactive labels and true split portraits. */
+:root{--green:#1f2523;--dark:#121715;--lime:#d9fd39;--line:#404b45;--muted:#c0c9c3;color:#f5f8f5;background:#111614}
+.club-shell,.club-scroll{background:#111614;color:#f5f8f5}
+.site-header,.bottom-nav,.site-footer,.mobile-dropdown{background:#171d1a;color:#fff;border-color:#414b43}
+.site-header .brand-mark{width:105px;height:48px;background:none;border-radius:0}
+.brand .brand-mark img{width:100%;height:100%;object-fit:contain;max-width:none;max-height:none}
+.brand{gap:0}
+.brand.compact .brand-mark,.site-footer .brand-mark{width:90px;height:44px}
+.desktop-nav a,.bottom-nav a,.mobile-dropdown a{color:#fff}
+.desktop-nav a.active,.bottom-nav a.active{color:#d9fd39}
+.season,.private-tag,.source-note,.eyebrow.green{color:#c5d0c8}
+.rank27-hero{padding:30px 0 22px;background:linear-gradient(125deg,#151d19,#202a24);border-bottom:1px solid #3b4640}
+.rank27-hero .eyebrow,.rank27-panel .eyebrow{color:#d9fd39;letter-spacing:2px}
+.rank27-hero h1{font:700 clamp(44px,6vw,76px)/1.07 var(--display);margin:12px 0;color:#fff}
+.rank27-hero h1 em{font-style:normal;color:#d9fd39}
+.rank27-hero p{margin:0 0 12px;color:#e4eae6}
+.rank27-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.rank27-chips span{padding:7px 12px;border:1px solid #4a554e;border-radius:30px;font-size:13px;color:#fff}
+.rank27-main{padding-top:18px;padding-bottom:36px}
+.rank27-tabs{display:flex;gap:9px;flex-wrap:wrap;margin-bottom:17px}
+.rank27-tabs button{flex:1 1 142px;border-radius:11px;border:1px solid #424c45;background:#242b27;padding:12px 13px;text-align:left;font-size:15px;font-weight:750;color:#fff}
+.rank27-tabs button small{display:block;font-size:12px;margin-top:4px;color:#d0d8d2;font-weight:500}
+.rank27-tabs button.active{background:#d9fd39;color:#111614;border-color:#d9fd39}
+.rank27-tabs button.active small{color:#273122}
+.rank27-leaders{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 18px}
+.rank27-leader{display:grid;grid-template-columns:1fr 1fr;min-height:180px;overflow:hidden;border-radius:15px;background:#202523;border:1px solid #495047;color:white;box-shadow:inset 0 -3px 0 #d9fd39}
+.rank27-leadtext{padding:13px 10px 16px;display:flex;flex-direction:column;justify-content:space-between;gap:9px;min-width:0}
+.rank27-position{font:600 40px/1 var(--display);color:#d9fd39}
+.rank27-leadtext strong{display:block;font-size:clamp(14px,1.6vw,21px);line-height:1.2;overflow-wrap:anywhere}
+.rank27-points{display:block;font:600 30px/1.1 var(--display);color:#d9fd39;margin:7px 0 3px}
+.rank27-leadtext small{display:block;font-size:11px;line-height:1.2;color:#fff}
+.rank27-photo{height:100%;min-width:0;background:#fff;color:#4c504d;display:flex;align-items:center;justify-content:center}
+.rank27-photo img{width:100%;height:100%;min-height:180px;max-height:240px;object-fit:cover;object-position:50% 26%}
+.rank27-photo img[src*="portrait"]{object-fit:contain;object-position:center bottom}
+.rank27-grid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:13px;align-items:start}
+.rank27-card{background:#252c28;border:1px solid #46504a;border-radius:13px;color:#fff;overflow:hidden}
+.rank27-cardhead{padding:17px 16px;display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}
+.rank27-cardhead h2,.rank27-panel h3{font-size:20px;margin:0 0 6px;color:white}
+.rank27-cardhead p,.rank27-panel p{margin:0;color:#e4eae6;font-size:14px;line-height:1.5}
+.rank27-cardhead .search{max-width:200px}
+.rank27-tablewrap{overflow:auto;width:100%}
+.rank27-table{width:100%;border-collapse:collapse;text-align:left;color:#fff;font-size:14px;line-height:1.35}
+.rank27-table th{background:#333d36;padding:11px 9px;font-weight:600;color:#fff;white-space:nowrap}
+.rank27-table td{padding:11px 9px;border-bottom:1px solid #414a43}
+.rank27-table tbody tr:last-child td{border-bottom:0}
+.rank27-table tbody tr:hover{background:#343e36}
+.rank27-person{display:flex;align-items:center;gap:9px;min-width:0}
+.rank27-person .avatar{width:35px;height:35px;flex:none;background:#fff}
+.rank27-num{color:#fff;font-size:19px;font-weight:700}
+.rank27-score{color:#d9fd39;font-weight:800;font-size:17px}
+.rank27-exp{color:#ffa58e;font-weight:700}
+.rank27-note{padding:12px 16px;color:#e1e7e3;font-size:13px;line-height:1.45;margin:0}
+.rank27-side{display:flex;flex-direction:column;gap:12px}
+.rank27-panel{padding:16px;line-height:1.4}
+.rank27-panel>strong{font:600 33px/1.1 var(--display);display:block;color:#d9fd39;margin:9px 0}
+.rank27-panel p+p{margin-top:10px}
+.rank27-panel b{color:#fff}
+.rank27-action{display:block;background:#d9fd39;color:#111614;border:1px solid #d9fd39;border-radius:8px;text-align:center;width:100%;padding:10px 12px;margin-top:13px;font-weight:700}
+.rank27-action.outline{background:transparent;color:#fff;border-color:#69766a}
+.rank27-profile-summary{margin-bottom:18px}
+.rank27-profile-summary .rank27-table{margin-top:12px}
+.rank27-table .qualifies td:first-child{border-left:3px solid #d9fd39}
+.player-card,.tournament-card,.reading-page section,.chart-section,.info-note,.split-stats>div{background:#252c28;color:#f5f8f5;border-color:#49524c}
+.player-card .player-card-photo,.player-hero .hero-portrait{background:#fff}
+.player-card-bottom h2,.tournament-card-body h2,.reading-page h1,.reading-page h2,.section-heading h2,.page-title h1,.page-title p,.filter-row,.select-label{color:#fff}
+.player-card-bottom p,.card-bottom,.reading-page p,.reading-page .lead{color:#e0e7e1}
+.card-rank{color:#d9fd39;background:#202523;border-radius:6px;padding:3px}
+.player-hero,.tournament-hero,.login-page{background:#202523;color:#fff}
+.player-hero .hero-number{display:none}
+.player-title{z-index:2;max-width:63%}
+.player-hero .hero-stat-area{background:#202523}
+.select-label select,.search input,.search-box input{background:#333d36;color:#fff;border-color:#59645a}
+.search input::placeholder,.search-box input::placeholder{color:#d5ddd7}
+@media(max-width:900px){.rank27-grid{grid-template-columns:1fr}.rank27-side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.rank27-side .rank27-card:last-child{grid-column:1/-1}}
+@media(max-width:630px){.rank27-hero{padding:22px 0 16px}.rank27-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.rank27-tabs button{padding:10px;font-size:14px}.rank27-leaders{grid-template-columns:1fr;gap:8px}.rank27-leader{min-height:129px;grid-template-columns:1fr 1fr}.rank27-photo img{min-height:129px;height:129px;max-height:129px}.rank27-leadtext{padding:11px 13px}.rank27-position{font-size:30px}.rank27-leadtext strong{font-size:16px}.rank27-points{font-size:27px}.rank27-table td,.rank27-table th{padding:9px 6px;font-size:12px}.rank27-hide-phone{display:none}.rank27-person{gap:5px}.rank27-person .avatar{width:28px;height:28px}.rank27-table .rank27-score{font-size:15px}.rank27-side{grid-template-columns:1fr}.rank27-cardhead{padding:12px}.rank27-note{padding:11px}.rank27-cardhead h2{font-size:18px}.player-title{max-width:100%}}

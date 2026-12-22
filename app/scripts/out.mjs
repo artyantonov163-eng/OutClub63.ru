@@ -6,6 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {execFileSync} from 'node:child_process';
 import readline from 'node:readline';
 import {activateChecked} from './operator/publication.mjs';
+import {migrate2027,seasonReview} from './operator/season-release.mjs';
 import {randomBytes} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {Cloud} from './operator/cloud.mjs';
@@ -70,6 +71,40 @@ async function prepare(){
   console.log(JSON.stringify({candidate:patch.operationId,fingerprint:plan.fingerprint,review:path.relative(root,path.join(dir,'review.json')),next:'preview candidate, then publish candidate --confirm fingerprint'}));
  }catch(e){await fs.rm(temp,{recursive:true,force:true});throw e;}
 }
+// Explicit 2027 season release only; separate from routine tournament publishing.
+async function prepareSeason(){
+ const operationId=id(args[0]),input=await fs.realpath(path.resolve(args[1]||''));
+ assert.match(operationId,/^2027-season-[a-z0-9-]+$/,'Use dedicated season release ID');
+ assert.ok(input.startsWith(path.join(root,'private')+path.sep),'Photo must be under private/');const specFile=await fs.realpath(path.resolve(args[2]||''));assert.ok(specFile.startsWith(path.join(root,'private')+path.sep),'Migration spec must be under private/');const spec=await read(specFile);assert.match(spec.photoSHA,/^[a-f0-9]{64}$/,'Expected photo SHA required');assert.equal(hash(await fs.readFile(input)),spec.photoSHA,'Original portrait mismatch');
+ const base=await read(path.join(state,'base.json'));assert.equal(await codeHash(),base.meta.codeHash,'Runtime code changed; separate maintainer review required');
+ const dir=candidatePath(operationId);assert.ok(!existsSync(dir),'Candidate exists');
+ const temp=path.join(state,'preparing-'+randomBytes(8).toString('hex'));await fs.mkdir(temp,{recursive:true});
+ try{
+  const uploads=[],files=structuredClone(base.meta.files);
+  const variants=JSON.parse(python(['image',input,path.join(temp,'images')])).map(v=>{const url='/media/players/'+v.name;files[url]={key:'releases/'+operationId+'/media/'+v.name,type:'image/webp',private:true,sha256:v.name.slice(0,-5)};uploads.push({file:'images/'+v.name,url});return {url,width:v.width,height:v.height,bytes:v.bytes};});
+  const d=migrate2027(base.data,{url:variants.at(-1).url,variants},new Date().toISOString(),spec);
+  await save(path.join(temp,'club.json'),d);const dataBytes=await fs.readFile(path.join(temp,'club.json'));files['/api/club']={key:'releases/'+operationId+'/private/data/club.json',private:true,type:'application/json; charset=utf-8',sha256:hash(dataBytes)};uploads.push({file:'club.json',url:'/api/club'});
+  const staticRoot=path.join(root,'dist/client');assert.ok(existsSync(path.join(staticRoot,'index.html')),'Build the reviewed frontend first');
+  const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png','.jpg':'image/jpeg','.ico':'image/x-icon','.woff2':'font/woff2','.woff':'font/woff','.webmanifest':'application/manifest+json','.ttf':'font/ttf'};
+  async function walk(folder){for(const ent of (await fs.readdir(folder,{withFileTypes:true})).sort((a,b)=>a.name.localeCompare(b.name))){
+   const full=path.join(folder,ent.name);assert.ok(!ent.isSymbolicLink(),'Unsafe build input');if(ent.isDirectory()){await walk(full);continue;}assert.ok(ent.isFile(),'Invalid build file');
+   const rel=path.relative(staticRoot,full).split(path.sep).join('/');assert.ok(!rel.includes('..')&&!rel.startsWith('.')&&!rel.includes('/.'),'Unexpected static path');
+   const type=mime[path.extname(rel)];assert.ok(type,'Unexpected public file type '+rel);
+   assert.ok(rel==='index.html'||rel==='favicon.ico'||rel==='manifest.webmanifest'||rel.startsWith('assets/')||rel.startsWith('icons/'),'Unapproved public path '+rel);
+   const bytes=await fs.readFile(full);const file='public/'+rel;await fs.mkdir(path.dirname(path.join(temp,file)),{recursive:true});await fs.writeFile(path.join(temp,file),bytes);
+   const urls=rel==='index.html'?['/','/index.html']:['/'+rel];
+   for(const url of urls){if(files[url]?.sha256===hash(bytes)&&!files[url].private)continue;files[url]={key:'releases/'+operationId+'/public/'+rel,type,private:false,sha256:hash(bytes)};uploads.push({file,url});}
+  }}
+  await walk(staticRoot);
+  assert.ok(uploads.some(u=>u.url==='/')&&uploads.some(u=>u.url.endsWith('.js')),'New frontend not detected');
+  validate(d,files);
+  const patch={mode:'season-release',operationId,eventId:spec.eventId};
+  const plan={schema:1,operationId,baseVersion:base.version.id,baseDataHash:base.meta.files['/api/club'].sha256,codeHash:base.meta.codeHash,files,uploads,patch};plan.fingerprint=hash(plan);
+  await save(path.join(temp,'plan.json'),plan);await save(path.join(temp,'review.json'),seasonReview(base.data,d,spec));await save(path.join(temp,'base.json'),base);
+  await fs.mkdir(path.dirname(dir),{recursive:true});await fs.rename(temp,dir);
+  console.log(JSON.stringify({candidate:operationId,fingerprint:plan.fingerprint,review:path.relative(root,path.join(dir,'review.json')),next:'preview and review; then publish exact fingerprint'}));
+ }catch(e){await fs.rm(temp,{recursive:true,force:true});throw e;}
+}
 async function loadCandidate(name){const dir=candidatePath(name),plan=await read(path.join(dir,'plan.json'));const {fingerprint,...rest}=plan;assert.equal(hash(rest),fingerprint,'Candidate changed');assert.equal(await codeHash(),plan.codeHash,'Runtime code changed');for(const u of plan.uploads)assert.equal(hash(await fs.readFile(path.join(dir,u.file))),plan.files[u.url].sha256,'Candidate file changed');validate(await read(path.join(dir,'club.json')),plan.files);return {dir,plan};}
 async function preview(){
  const {dir,plan}=await loadCandidate(args[0]);const local=path.join(dir,'preview');
@@ -103,6 +138,7 @@ async function checkSite(plan,password,tag){
   assert.equal(JSON.parse((await request('/api/session')).bytes).authenticated,true,'Session not retained');
   for(const u of [{url:'/api/club'},...plan.uploads.filter(u=>u.url.startsWith('/media/'))]){const r=await request(u.url);assert.equal(r.status,200,'Private route failed');assert.equal(hash(r.bytes),plan.files[u.url].sha256,'Published content mismatch');}
   assert.equal((await request('/')).status,200,'Public page failed');
+  if(plan.patch?.mode==='season-release')for(const u of plan.uploads.filter(u=>!plan.files[u.url].private)){const r=await request(u.url);assert.equal(r.status,200,'Public asset failed: '+u.url);assert.equal(hash(r.bytes),plan.files[u.url].sha256,'Public asset mismatch: '+u.url);}
  }finally{assert.equal((await request('/api/logout','POST',{})).status,200,'Logout failed');}
  assert.equal((await request('/api/club')).status,401,'Logged-out token still works');
  cookie='';for(const u of plan.uploads.filter(u=>u.url.startsWith('/media/')))assert.equal((await request(u.url)).status,401,'Media accessible without login');
@@ -125,7 +161,7 @@ async function publish(){
   Object.assign(journal,{versionId,status:'candidate'});await cloud.put(journalKey,JSON.stringify(journal));await checkSite(plan,password,'candidate-'+plan.operationId);await cloud.assertBase(plan.baseVersion);
   journal.status='activating';await cloud.put(journalKey,JSON.stringify(journal));activationAttempted=true;await activateChecked(cloud,plan.baseVersion,versionId,()=>checkSite(plan,password));
   journal.status='published';journal.publishedAt=new Date().toISOString();await cloud.put(journalKey,JSON.stringify(journal));await save(path.join(dir,'receipt.json'),journal);
-  releaseSafe=true;console.log(JSON.stringify({published:versionId,url:config.origin+'/#/tournament/'+plan.patch.eventId,rollback:plan.baseVersion,note:'Login, data hashes, new photos and logout verified. Also review the mobile layout.'}));
+  releaseSafe=true;console.log(JSON.stringify({published:versionId,url:config.origin+(plan.patch.mode==='season-release'?'/#/ranking':'/#/tournament/'+plan.patch.eventId),rollback:plan.baseVersion,note:'Login, data hashes, new photos and logout verified. Also review the mobile layout.'}));
  }catch(e){
   try {const live=await cloud.live();if(!activationAttempted||(live.id===plan.baseVersion&&!e.activationUncertain)){journal.status=e.rolledBack?'rolled-back':'aborted';releaseSafe=true;}else if(live.id===versionId){journal.status='verification-uncertain';}else journal.status='external-change';await cloud.put(journalKey,JSON.stringify(journal));}catch{}
   throw e;
@@ -149,5 +185,5 @@ async function recover(){
 }
 try {
  if(command==='status'){const v=await cloud.live();console.log(JSON.stringify({origin:config.origin,bucket:config.bucket,liveVersion:v.id,operatorReady:!!await cloud.json(`operator/versions/${v.id}.json`)}));}
- else if(command==='bootstrap')await bootstrap();else if(command==='pull')await pull();else if(command==='prepare')await prepare();else if(command==='preview')await preview();else if(command==='verify'){const {plan}=await loadCandidate(args[0]);await checkSite(plan,await passwordInput());console.log('Verified.');}else if(command==='publish')await publish();else if(command==='rollback')await rollback();else if(command==='recover')await recover();else console.log('OUT operator: status | pull | prepare private/inbox/.../patch.json | preview ID | publish ID --confirm HASH | rollback ID --confirm VERSION | recover ID [--confirm-stopped]');
+ else if(command==='bootstrap')await bootstrap();else if(command==='pull')await pull();else if(command==='prepare')await prepare();else if(command==='prepare-season')await prepareSeason();else if(command==='preview')await preview();else if(command==='verify'){const {plan}=await loadCandidate(args[0]);await checkSite(plan,await passwordInput());console.log('Verified.');}else if(command==='publish')await publish();else if(command==='rollback')await rollback();else if(command==='recover')await recover();else console.log('OUT operator: status | pull | prepare private/inbox/.../patch.json | preview ID | publish ID --confirm HASH | rollback ID --confirm VERSION | recover ID [--confirm-stopped]');
 }catch(e){console.error('STOP:',String(e.message).replace(/t1\.[A-Za-z0-9._-]+/g,'<REDACTED>'));process.exitCode=1;}

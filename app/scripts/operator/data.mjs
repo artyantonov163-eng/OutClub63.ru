@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {ranking,race,activeSeasonDate,nextMonday,eventEnd,isFinals} from '../../src/ranking2027.mjs';
 export const hash = value => createHash('sha256').update(typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value)).digest('hex');
 export function mediaUrls(d) {
  return [...new Set([...d.players.flatMap(p=>[p.photo,p.portrait].filter(Boolean)), ...d.tournaments.flatMap(t=>[...t.photos.map(p=>p.url),...t.documents.map(p=>p.url),...(t.cover?[t.cover.url]:[])]), ...Object.values(d.imageVariants||{}).flat().map(v=>v.url)])];
@@ -27,7 +28,7 @@ export function applyPatch(base,patch,photos=[]) {
  assert.ok(['new','results','photos'].includes(patch.mode),'Unknown mode');
  assert.match(patch.eventId||'',/^t\d+$/,'Provide stable eventId');
  assert.ok(/^\d{4}-\d{2}-\d{2}T/.test(patch.updatedAt||'')&&Number.isFinite(Date.parse(patch.updatedAt)),'updatedAt must be ISO date-time');
- for(const key of Object.keys(patch))assert.ok(['operationId','mode','eventId','updatedAt','event','results','photos','matches','sources'].includes(key),'Unknown patch field: '+key);
+ for(const key of Object.keys(patch))assert.ok(['operationId','mode','eventId','updatedAt','event','results','photos','matches','sources','lastRegularEvent'].includes(key),'Unknown patch field: '+key);
  assert.ok(Array.isArray(patch.sources)&&patch.sources.length>0,'Record source filenames');
  const d=structuredClone(base);let t=d.tournaments.find(t=>t.id===patch.eventId);
  if(patch.mode==='new') {
@@ -56,8 +57,26 @@ export function applyPatch(base,patch,photos=[]) {
  }
  for(const photo of photos){assert.ok(!t.photos.some(p=>p.url===photo.url),'Duplicate photo');t.photos.push({url:photo.url,caption:photo.caption});d.imageVariants||={};d.imageVariants[photo.url]=photo.variants;}
  if(photos.length)t.cover=undefined;
+ if(Object.hasOwn(patch,'lastRegularEvent')){
+  assert.equal(patch.lastRegularEvent,true,'Only explicit organizer-confirmed last regular event');
+  assert.ok(d.rankingPolicy?.version===2027&&patch.mode!=='photos'&&!isFinals(t),'Only ordinary event of 2027 policy');
+  const end=eventEnd(t),year=end.slice(0,4);assert.ok(Number(year)>=2027);
+  assert.ok(!d.tournaments.some(x=>!isFinals(x)&&x.status==='completed'&&eventEnd(x)?.startsWith(year)&&eventEnd(x)>end),'Later completed regular event exists');
+  d.rankingPolicy.finalsCutoffs||={};const cutoff=nextMonday(end);
+  assert.ok(!d.rankingPolicy.finalsCutoffs[year]||d.rankingPolicy.finalsCutoffs[year]===cutoff,'Existing Finals cutoff differs; separate correction required');
+  d.rankingPolicy.finalsCutoffs[year]=cutoff;
+ }
  if(d.coverage.notes)d.coverage.notes=d.coverage.notes.map(note=>/^Данные (?:на |обновлены )/.test(note)?`Данные обновлены ${patch.updatedAt.slice(0,10)}. Это сохранённый снимок, без автоматического обновления.`:note);
  d.updatedAt=patch.updatedAt;d.coverage.tournaments=d.tournaments.length;d.coverage.completedTournaments=d.tournaments.filter(t=>t.status==='completed').length;d.coverage.matches=d.tournaments.reduce((s,t)=>s+(t.matches?.length||0),0);
  validate(d);return d;
 }
-export function diffSummary(base,next,patch){return {operationId:patch.operationId,mode:patch.mode,eventId:patch.eventId,event:next.tournaments.find(t=>t.id===patch.eventId),rankingChanges:next.players.flatMap(p=>{const old=base.players.find(x=>x.id===p.id);return old.points!==p.points||old.rank!==p.rank?[{id:p.id,name:p.name,beforePoints:old.points,afterPoints:p.points,beforeRank:old.rank,afterRank:p.rank}]:[];}),sources:patch.sources};}
+export function diffSummary(base,next,patch){
+ const rawChanges=next.players.flatMap(p=>{const old=base.players.find(x=>x.id===p.id);return old.points!==p.points||old.rank!==p.rank?[{id:p.id,name:p.name,beforePoints:old.points,afterPoints:p.points,beforeRank:old.rank,afterRank:p.rank}]:[];});
+ const result={operationId:patch.operationId,mode:patch.mode,eventId:patch.eventId,event:next.tournaments.find(t=>t.id===patch.eventId),rankingChanges:rawChanges,sources:patch.sources};
+ if(next.rankingPolicy?.version===2027){
+  const asOf=activeSeasonDate(new Date(patch.updatedAt));
+  const diff=(fn)=>{const old=new Map(fn(base,asOf).map(p=>[p.id,p]));return fn(next,asOf).flatMap(p=>{const prev=old.get(p.id);return prev.points!==p.points||prev.rank!==p.rank?[{id:p.id,name:p.name,beforePoints:prev.points,afterPoints:p.points,beforeRank:prev.rank,afterRank:p.rank}]:[];});};
+  result.ledgerChanges=rawChanges;result.rankingChanges=diff(ranking);result.raceChanges=diff(race);result.asOf=asOf;
+ }
+ return result;
+}
