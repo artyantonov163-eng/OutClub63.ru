@@ -42,4 +42,10 @@ test('portable CLI: pull, real photo prepare, candidate validation, publish, rep
  assert.equal(run('resume-season',season,'--confirm','wrong').code,1);
  ok('resume-season',season,'--confirm',seasonPlan.fingerprint);state=JSON.parse(await fs.readFile(stateFile));assert.equal(state.live,journal.versionId);assert.equal(Object.keys(state.versions).length,versionCount);assert.ok(!state.objects['operator/publish-lock.json']);
 
+ // A cosmetic release changes public files only; the private ledger remains byte-identical.
+ ok('pull');const beforeUI=JSON.parse(await fs.readFile(stateFile));const uiOld=beforeUI.versions[beforeUI.live].files['/api/club'];
+ await fs.writeFile(path.join(dist,'index.html'),'<html>2027 UI corrected<link rel="stylesheet" href="/assets/ui.css"></html>');await fs.writeFile(path.join(dist,'assets/ui.css'),'body {background:#111614}');
+ const ui='2027-ui-test';ok('prepare-ui',ui);const uiPlan=JSON.parse(await fs.readFile(path.join(tmp,'private/operator/candidates',ui,'plan.json')));assert.deepEqual(uiPlan.files['/api/club'],uiOld);assert.ok(uiPlan.uploads.every(u=>!uiPlan.files[u.url].private));ok('publish',ui,'--confirm',uiPlan.fingerprint);
+ state=JSON.parse(await fs.readFile(stateFile));assert.deepEqual(state.versions[state.live].files['/api/club'],uiOld);assert.ok(!state.objects['operator/publish-lock.json']);
+
 });
