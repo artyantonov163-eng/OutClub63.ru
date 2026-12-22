@@ -404,10 +404,10 @@ function Category({ tournament }) {
   );
 }
 // A permanent historical achievement, independent of rolling rating points.
-function SeasonAttendanceBadge({player,tournaments,className=""}){
+function SeasonAttendanceBadge({player,tournaments,className="",details=false}){
  const all=tournaments.filter(t=>t.status==="completed"&&eventEnd(t)?.startsWith("2026"));
  if(all.length!==17||!all.every(t=>player.results.some(r=>r.tournamentId===t.id)))return null;
- return <span className={`season-attendance ${className}`} title="Железный сезон 2026: сыграны все 17 турниров" aria-label="Железный сезон 2026, 17 из 17 турниров"><ShieldCheck size={14} weight="fill"/><b>17/17</b></span>;
+ return <span className={`season-attendance ${className}`} title="Железный сезон 2026: сыграны все 17 турниров" aria-label="Железный сезон 2026, 17 из 17 турниров"><ShieldCheck size={14} weight="fill"/><b>17/17</b><span className="attendance-year">· 2026</span>{details&&<span className="attendance-description">Железный сезон</span>}</span>;
 }
 function Ranking({ club }) {
   const [search,setSearch]=useState(""), [view,setView]=useState("ranking");
@@ -666,7 +666,7 @@ function Player({ club, id }) {
               </div>
               <div>
                 <span>ТУРНИРЫ</span>
-                <strong>{player.played ?? player.results.length}</strong><SeasonAttendanceBadge player={player} tournaments={club.tournaments}/>
+                <strong>{player.played ?? player.results.length}</strong><SeasonAttendanceBadge player={player} tournaments={club.tournaments} details/>
               </div>
             </div>
           </div>

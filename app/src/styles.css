@@ -3449,3 +3449,6 @@ html,body,#root{background:#111614}
 .hero-stats .season-attendance{margin-left:0;color:#d9fd39;font-size:11px;line-height:1}
 .attendance-mobile{display:none}
 @media(max-width:630px){.attendance-desktop{display:none}.attendance-mobile{display:flex;width:max-content;margin:4px 0 0}.rank27-leader{min-height:160px}}
+.season-attendance .attendance-year,.season-attendance .attendance-description{font:500 10px/1 Manrope,Arial,sans-serif;color:#d9fd39;white-space:nowrap;letter-spacing:0}
+.hero-stats .season-attendance{display:flex;justify-content:center;flex-wrap:wrap;max-width:100%}
+.hero-stats .season-attendance .attendance-description{flex-basis:100%;text-align:center;white-space:normal;margin-top:2px}
