@@ -106,6 +106,38 @@ async function prepareSeason(){
   console.log(JSON.stringify({candidate:operationId,fingerprint:plan.fingerprint,review:path.relative(root,path.join(dir,'review.json')),next:'preview and review; then publish exact fingerprint'}));
  }catch(e){await fs.rm(temp,{recursive:true,force:true});throw e;}
 }
+// UI-only release: exact private manifest/ledger are retained, no data or runtime changes.
+async function prepareUI(){
+ const operationId=id(args[0]);assert.match(operationId,/^2027-ui-[a-z0-9-]+$/,'Use dedicated UI release ID');
+ const base=await read(path.join(state,'base.json'));await cloud.assertBase(base.version.id);assert.equal(await codeHash(),base.meta.codeHash,'Runtime code changed');
+ const dir=candidatePath(operationId);assert.ok(!existsSync(dir),'Candidate exists');
+ const temp=path.join(state,'preparing-'+randomBytes(8).toString('hex'));await fs.mkdir(temp,{recursive:true});
+ try{
+  const files=structuredClone(base.meta.files),uploads=[],staticRoot=path.join(root,'dist/client');
+  assert.ok(existsSync(path.join(staticRoot,'index.html')),'Build UI first');
+  const oldData=await cloud.get(files['/api/club'].key);assert.ok(oldData);assert.equal(hash(oldData.bytes),files['/api/club'].sha256,'Base ledger changed');
+  await fs.writeFile(path.join(temp,'club.json'),oldData.bytes,{mode:0o600});
+  const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png','.jpg':'image/jpeg','.ico':'image/x-icon','.woff2':'font/woff2','.woff':'font/woff','.webmanifest':'application/manifest+json','.ttf':'font/ttf'};
+  async function walk(folder){for(const ent of (await fs.readdir(folder,{withFileTypes:true})).sort((a,b)=>a.name.localeCompare(b.name))){
+   const full=path.join(folder,ent.name);assert.ok(!ent.isSymbolicLink(),'Unsafe build input');if(ent.isDirectory()){await walk(full);continue;}assert.ok(ent.isFile(),'Invalid build file');
+   const rel=path.relative(staticRoot,full).split(path.sep).join('/');assert.ok(!rel.includes('..')&&!rel.startsWith('.')&&!rel.includes('/.'),'Unexpected static path');
+   const type=mime[path.extname(rel)];assert.ok(type,'Unexpected public file type');
+   assert.ok(rel==='index.html'||rel==='favicon.ico'||rel==='manifest.webmanifest'||rel.startsWith('assets/')||rel.startsWith('icons/'),'Unapproved public path');
+   const bytes=await fs.readFile(full),file='public/'+rel;const urls=rel==='index.html'?['/','/index.html']:['/'+rel];
+   for(const url of urls){assert.ok(!files[url]?.private,'Refusing to overwrite private file');if(files[url]?.sha256===hash(bytes))continue;files[url]={key:'releases/'+operationId+'/public/'+rel,type,private:false,sha256:hash(bytes)};await fs.mkdir(path.dirname(path.join(temp,file)),{recursive:true});await fs.writeFile(path.join(temp,file),bytes);uploads.push({file,url});}
+  }}
+  await walk(staticRoot);
+  assert.ok(uploads.some(u=>u.url==='/'),'New HTML required');
+  assert.ok(uploads.every(u=>!files[u.url].private),'Private files cannot change');
+  for(const [url,f] of Object.entries(base.meta.files))if(f.private)assert.deepEqual(files[url],f);
+  validate(JSON.parse(oldData.bytes),files);
+  const patch={mode:'ui-release',operationId,eventId:'ranking'};
+  const plan={schema:1,operationId,baseVersion:base.version.id,baseDataHash:base.meta.files['/api/club'].sha256,codeHash:base.meta.codeHash,files,uploads,patch};plan.fingerprint=hash(plan);
+  await save(path.join(temp,'plan.json'),plan);await save(path.join(temp,'review.json'),{mode:'ui-release',privateManifestUnchanged:true,ledgerHash:plan.baseDataHash,changes:uploads.map(u=>({url:u.url,sha256:files[u.url].sha256}))});await save(path.join(temp,'base.json'),base);
+  await fs.mkdir(path.dirname(dir),{recursive:true});await fs.rename(temp,dir);
+  console.log(JSON.stringify({candidate:operationId,fingerprint:plan.fingerprint,review:path.relative(root,path.join(dir,'review.json'))}));
+ }catch(e){await fs.rm(temp,{recursive:true,force:true});throw e;}
+}
 async function loadCandidate(name){const dir=candidatePath(name),plan=await read(path.join(dir,'plan.json'));const {fingerprint,...rest}=plan;assert.equal(hash(rest),fingerprint,'Candidate changed');assert.equal(await codeHash(),plan.codeHash,'Runtime code changed');for(const u of plan.uploads)assert.equal(hash(await fs.readFile(path.join(dir,u.file))),plan.files[u.url].sha256,'Candidate file changed');validate(await read(path.join(dir,'club.json')),plan.files);return {dir,plan};}
 async function preview(){
  const {dir,plan}=await loadCandidate(args[0]);const local=path.join(dir,'preview');
@@ -139,7 +171,7 @@ async function checkSite(plan,password,tag){
   assert.equal(JSON.parse((await request('/api/session')).bytes).authenticated,true,'Session not retained');
   for(const u of [{url:'/api/club'},...plan.uploads.filter(u=>u.url.startsWith('/media/'))]){const r=await request(u.url);assert.equal(r.status,200,'Private route failed');assert.equal(hash(r.bytes),plan.files[u.url].sha256,'Published content mismatch');}
   assert.equal((await request('/')).status,200,'Public page failed');
-  if(plan.patch?.mode==='season-release')for(const u of plan.uploads.filter(u=>!plan.files[u.url].private)){const r=await request(u.url);assert.equal(r.status,200,'Public asset failed: '+u.url);assert.equal(hash(r.bytes),plan.files[u.url].sha256,'Public asset mismatch: '+u.url);}
+  if(['season-release','ui-release'].includes(plan.patch?.mode))for(const u of plan.uploads.filter(u=>!plan.files[u.url].private)){const r=await request(u.url);assert.equal(r.status,200,'Public asset failed: '+u.url);assert.equal(hash(r.bytes),plan.files[u.url].sha256,'Public asset mismatch: '+u.url);}
  }finally{assert.equal((await request('/api/logout','POST',{})).status,200,'Logout failed');}
  assert.equal((await request('/api/club')).status,401,'Logged-out token still works');
  cookie='';for(const u of plan.uploads.filter(u=>u.url.startsWith('/media/')))assert.equal((await request(u.url)).status,401,'Media accessible without login');
@@ -160,9 +192,17 @@ async function publish(){
   const meta={schema:1,versionId,origin:config.origin,bucket:config.bucket,releaseId:plan.operationId,codeHash:plan.codeHash,files:plan.files,parentVersion:plan.baseVersion};
   await cloud.immutable(`operator/versions/${versionId}.json`,JSON.stringify(meta),'application/json');
   Object.assign(journal,{versionId,status:'candidate'});await cloud.put(journalKey,JSON.stringify(journal));await checkSite(plan,password,'candidate-'+plan.operationId);await cloud.assertBase(plan.baseVersion);
-  journal.status='activating';await cloud.put(journalKey,JSON.stringify(journal));activationAttempted=true;await activateChecked(cloud,plan.baseVersion,versionId,()=>checkSite(plan,password));
+  journal.status='activating';await cloud.put(journalKey,JSON.stringify(journal));activationAttempted=true;const verifyLive=async()=>{
+   if(plan.patch.mode==='ui-release'){
+    const urls=[...new Set(['/',...plan.uploads.map(u=>u.url)])];
+    const readPublic=async url=>{const r=await fetch(config.origin+url,{headers:{'Cache-Control':'no-cache'},cache:'no-store',signal:AbortSignal.timeout(20000)});return {status:r.status,bytes:Buffer.from(await r.arrayBuffer())};};
+    await waitForRelease({read:readPublic,assertLive:()=>cloud.assertBase(versionId),from:a.meta.files,to:plan.files,urls});
+   }
+   await checkSite(plan,password);
+  };
+  await activateChecked(cloud,plan.baseVersion,versionId,verifyLive);
   journal.status='published';journal.publishedAt=new Date().toISOString();await cloud.put(journalKey,JSON.stringify(journal));await save(path.join(dir,'receipt.json'),journal);
-  releaseSafe=true;console.log(JSON.stringify({published:versionId,url:config.origin+(plan.patch.mode==='season-release'?'/#/ranking':'/#/tournament/'+plan.patch.eventId),rollback:plan.baseVersion,note:'Login, data hashes, new photos and logout verified. Also review the mobile layout.'}));
+  releaseSafe=true;console.log(JSON.stringify({published:versionId,url:config.origin+(['season-release','ui-release'].includes(plan.patch.mode)?'/#/ranking':'/#/tournament/'+plan.patch.eventId),rollback:plan.baseVersion,note:'Login, data hashes, new photos and logout verified. Also review the mobile layout.'}));
  }catch(e){
   try {const live=await cloud.live();if(!activationAttempted||(live.id===plan.baseVersion&&!e.activationUncertain)){journal.status=e.rolledBack?'rolled-back':'aborted';releaseSafe=true;}else if(live.id===versionId){journal.status='verification-uncertain';}else journal.status='external-change';await cloud.put(journalKey,JSON.stringify(journal));}catch{}
   throw e;
@@ -249,5 +289,5 @@ async function recover(){
 }
 try {
  if(command==='status'){const v=await cloud.live();console.log(JSON.stringify({origin:config.origin,bucket:config.bucket,liveVersion:v.id,operatorReady:!!await cloud.json(`operator/versions/${v.id}.json`)}));}
- else if(command==='bootstrap')await bootstrap();else if(command==='pull')await pull();else if(command==='prepare')await prepare();else if(command==='prepare-season')await prepareSeason();else if(command==='preview')await preview();else if(command==='verify'){const {plan}=await loadCandidate(args[0]);await checkSite(plan,await passwordInput());console.log('Verified.');}else if(command==='publish')await publish();else if(command==='resume-season')await resumeSeason();else if(command==='rollback')await rollback();else if(command==='recover')await recover();else console.log('OUT operator: status | pull | prepare private/inbox/.../patch.json | preview ID | publish ID --confirm HASH | rollback ID --confirm VERSION | recover ID [--confirm-stopped]');
+ else if(command==='bootstrap')await bootstrap();else if(command==='pull')await pull();else if(command==='prepare')await prepare();else if(command==='prepare-season')await prepareSeason();else if(command==='prepare-ui')await prepareUI();else if(command==='preview')await preview();else if(command==='verify'){const {plan}=await loadCandidate(args[0]);await checkSite(plan,await passwordInput());console.log('Verified.');}else if(command==='publish')await publish();else if(command==='resume-season')await resumeSeason();else if(command==='rollback')await rollback();else if(command==='recover')await recover();else console.log('OUT operator: status | pull | prepare private/inbox/.../patch.json | preview ID | publish ID --confirm HASH | rollback ID --confirm VERSION | recover ID [--confirm-stopped]');
 }catch(e){console.error('STOP:',String(e.message).replace(/t1\.[A-Za-z0-9._-]+/g,'<REDACTED>'));process.exitCode=1;}
