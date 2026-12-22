@@ -313,7 +313,12 @@ function Tabs({ items, value, onChange, label, prefix }) {
     </div>
   );
 }
+// Presentation-only cutout for the separately approved original (no pixel edits).
+const portraitMask = player => player?.id === "player-20" ? "portrait-mask" : "";
 function Avatar({ player, large = false }) {
+  if (portraitMask(player) && (player.portrait || player.photo)) {
+    return <span className={`avatar masked-avatar ${large ? "large" : ""}`}><ClubImage className="portrait-mask" sizes="64px" src={player.portrait || player.photo} alt={player.name} loading="lazy"/></span>;
+  }
   return player?.portrait || player?.photo ? (
     <ClubImage
       className={`avatar ${large ? "large" : ""}`}
@@ -417,7 +422,7 @@ function Ranking({ club }) {
       <div className="rank27-tabs" role="tablist" aria-label="Виды рейтинга">
         {[["ranking","Рейтинг 52 недель","Положение в клубе"],["race","Гонка "+year,"8 мест в Finals"],["defense","Защита очков","Очередь списания"],["archive","Архив 2026","Итоги первого сезона"]].map(([key,title,desc])=><button key={key} role="tab" aria-selected={view===key} className={view===key?"active":""} onClick={()=>setView(key)}>{title}<small>{desc}</small></button>)}
       </div>
-      {view==="ranking"&&<div className="rank27-leaders">{ranked.slice(0,3).map(p=><a className="rank27-leader" key={p.id} href={"#/player/"+p.id}><div className="rank27-leadtext"><b className="rank27-position">{p.rank}</b><div><strong>{p.name}</strong><b className="rank27-points">{number(p.points)}</b><small>Очков в рейтинге</small></div></div><div className="rank27-photo">{p.portrait||p.photo?<ClubImage src={p.portrait||p.photo} alt={p.name}/>:<Users weight="thin" size={68}/>}</div></a>)}</div>}
+      {view==="ranking"&&<div className="rank27-leaders">{ranked.slice(0,3).map(p=><a className="rank27-leader" key={p.id} href={"#/player/"+p.id}><div className="rank27-leadtext"><b className="rank27-position">{p.rank}</b><div><strong>{p.name}</strong><b className="rank27-points">{number(p.points)}</b><small>Очков в рейтинге</small></div></div><div className="rank27-photo">{p.portrait||p.photo?<ClubImage src={p.portrait||p.photo} alt={p.name} className={portraitMask(p)}/>:<Users weight="thin" size={68}/>}</div></a>)}</div>}
       <div className="rank27-grid">
         <section className="rank27-card">
           <div className="rank27-cardhead"><div><h2>{view==="race"?"Гонка "+year:view==="defense"?"Очки к защите":view==="archive"?"Итоговый рейтинг 2026":"Рейтинг клуба"}</h2><p>{view==="race"?"Девять лучших обычных турниров календарного года.":view==="defense"?"Ближайшие истекающие начисления.":view==="archive"?"История 2026 сохранена по прежней шкале.":"Расчёт на "+formatDate(today,{day:"numeric",month:"long",year:"numeric"})+" · 9 лучших + Finals"}</p></div><Search value={search} onChange={setSearch} placeholder="Найти игрока"/></div>
@@ -482,7 +487,7 @@ function Players({ club }) {
               {p.portrait || p.photo ? (
                 <ClubImage
                   src={p.portrait || p.photo}
-                  className={p.portrait ? "cutout" : ""}
+                  className={[p.portrait ? "cutout" : "", portraitMask(p)].filter(Boolean).join(" ")}
                   alt={p.name}
                   loading="lazy"
                 />
@@ -636,7 +641,7 @@ function Player({ club, id }) {
             className={"hero-portrait " + (!player.portrait ? "original" : "")}
           >
             {player.portrait || player.photo ? (
-              <ClubImage src={player.portrait || player.photo} alt={player.name} />
+              <ClubImage src={player.portrait || player.photo} alt={player.name} className={portraitMask(player)} />
             ) : (
               <Users size={140} weight="thin" />
             )}
