@@ -6,6 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {execFileSync} from 'node:child_process';
 import readline from 'node:readline';
 import {activateChecked} from './operator/publication.mjs';
+import {waitForRelease} from './operator/convergence.mjs';
 import {migrate2027,seasonReview} from './operator/season-release.mjs';
 import {randomBytes} from 'node:crypto';
 import assert from 'node:assert/strict';
@@ -168,6 +169,69 @@ async function publish(){
  }finally{if(releaseSafe)await cloud.release(lock);else console.error('Publisher lock retained: run recover before another publication.');}
 }
 
+// Resume ONLY a fully created, verified season candidate whose prior activation was rolled back.
+async function resumeSeason(){
+ const {dir,plan}=await loadCandidate(args[0]);assert.equal(plan.patch.mode,'season-release','Only reviewed season releases can resume');assert.equal(args[1],'--confirm');assert.equal(args[2],plan.fingerprint,'Approve exact fingerprint');
+ const journalKey='operator/operations/'+plan.operationId+'.json';const previous=await cloud.json(journalKey);
+ assert.ok(previous?.value.status==='rolled-back','Only a verified rolled-back candidate is eligible');
+ const journal=previous.value;assert.equal(journal.operationId,plan.operationId);assert.equal(journal.fingerprint,plan.fingerprint);assert.equal(journal.baseVersion,plan.baseVersion);assert.ok(journal.versionId&&journal.versionId!==plan.baseVersion);
+ const versionId=journal.versionId, tag='candidate-'+plan.operationId;
+ const validateCandidate=async()=>{
+  const record=await cloud.json('operator/versions/'+versionId+'.json');assert.ok(record,'Candidate manifest missing');
+  const m=record.value;assert.equal(m.versionId,versionId);assert.equal(m.parentVersion,plan.baseVersion);assert.equal(m.origin,config.origin);assert.equal(m.bucket,config.bucket);assert.equal(m.codeHash,plan.codeHash);assert.equal(m.releaseId,plan.operationId);assert.deepEqual(m.files,plan.files,'Candidate manifest changed');
+  const versions=JSON.parse(cloud.yc(['serverless','function','version','list','--function-id',config.functionId]));
+  assert.equal(versions.find(v=>v.tags?.includes(tag))?.id,versionId,'Candidate tag changed');
+  assert.equal((await cloud.live()).id,plan.baseVersion,'Live base changed');
+ };
+ await validateCandidate();assert.ok(!await cloud.json('operator/publish-lock.json'),'Publisher lock exists');
+ const password=await passwordInput();
+ // Verify isolated target before any live change.
+ await checkSite(plan,password,tag);
+ const lock=await cloud.acquire({operationId:plan.operationId,fingerprint:plan.fingerprint,baseVersion:plan.baseVersion});
+ let safe=false,switched=false,cookie='',oldFiles,request,allUrls;
+ try{
+  await validateCandidate();const priorRelease=await cloud.json('operator/versions/'+plan.baseVersion+'.json');assert.ok(priorRelease,'Rollback manifest missing');assert.equal(priorRelease.value.versionId,plan.baseVersion);assert.equal(priorRelease.value.origin,config.origin);assert.equal(priorRelease.value.bucket,config.bucket);assert.equal(priorRelease.value.codeHash,plan.codeHash);oldFiles=priorRelease.value.files;
+  assert.equal(oldFiles['/api/club'].sha256,plan.baseDataHash,'Rollback data changed');
+  const nowJournal=await cloud.json(journalKey);assert.deepEqual(nowJournal.value,journal,'Journal changed');
+  request=async(url,method='GET',body,anonymous=false)=>{
+   const r=await fetch(config.origin+url,{method,headers:{Origin:config.origin,'Content-Type':'application/json',Cookie:anonymous?'':cookie,'Cache-Control':'no-cache'},cache:'no-store',...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(20000)});
+   return {status:r.status,headers:Object.fromEntries(r.headers),bytes:Buffer.from(await r.arrayBuffer())};
+  };
+  assert.equal((await request('/api/club','GET',null,true)).status,401,'Anonymous data access');
+  const login=await request('/api/login','POST',{password},true);assert.equal(login.status,200,'Base login failed');cookie=(login.headers['set-cookie']||'').split(';')[0];assert.ok(cookie.startsWith('out_session='),'No session');
+  allUrls=[...new Set(['/', '/api/club',...plan.uploads.map(u=>u.url)])];
+  await waitForRelease({read:request,assertLive:()=>cloud.assertBase(plan.baseVersion),from:oldFiles,to:oldFiles,urls:allUrls,attempts:1,stable:1});
+  assert.equal(JSON.parse((await request('/api/session')).bytes).authenticated,true);
+  journal.status='activating';journal.lockOwner=lock.owner;journal.resumedAt=new Date().toISOString();await cloud.put(journalKey,JSON.stringify(journal));
+  switched=true;await cloud.activate(versionId);await cloud.assertBase(versionId);
+  await waitForRelease({read:request,assertLive:()=>cloud.assertBase(versionId),from:oldFiles,to:plan.files,urls:allUrls});
+  // Verify private routes still inaccessible anonymously and existing session is valid.
+  assert.equal((await request('/api/club','GET',null,true)).status,401,'Anonymous data access');
+  for(const u of plan.uploads.filter(u=>u.url.startsWith('/media/')))assert.equal((await request(u.url,'GET',null,true)).status,401,'Anonymous media access');
+  assert.equal(JSON.parse((await request('/api/session')).bytes).authenticated,true,'Session lost');
+  assert.equal((await request('/api/logout','POST',{})).status,200,'Logout failed');
+  assert.equal((await request('/api/club')).status,401,'Logged-out session still active');cookie='';
+  await cloud.assertBase(versionId);
+  journal.status='published';journal.publishedAt=new Date().toISOString();await cloud.put(journalKey,JSON.stringify(journal));await save(path.join(dir,'receipt.json'),journal);safe=true;
+  console.log(JSON.stringify({published:versionId,url:config.origin+'/#/ranking',rollback:plan.baseVersion,note:'Exact candidate, stable gateway hashes, authentication and private media verified.'}));
+ }catch(e){
+  // Restore only our own activation. Never roll back another publisher's version.
+  try{
+   const live=await cloud.live();
+   if(switched&&live.id===versionId)await cloud.activate(plan.baseVersion);
+   else if(live.id!==plan.baseVersion)throw Error('External live change; lock retained');
+   await cloud.assertBase(plan.baseVersion);
+   if(switched){
+    assert.ok(request&&cookie&&oldFiles&&allUrls,'Rollback verification session unavailable');
+    await waitForRelease({read:request,assertLive:()=>cloud.assertBase(plan.baseVersion),from:plan.files,to:oldFiles,urls:allUrls});
+    assert.equal((await request('/api/club','GET',null,true)).status,401,'Rollback privacy check failed');
+   }
+   if(cookie&&request){await request('/api/logout','POST',{});cookie='';}
+   if(switched){journal.status='rolled-back';await cloud.put(journalKey,JSON.stringify(journal));}safe=true;
+  }catch(rollbackError){console.error('Rollback verification uncertain:',rollbackError.message);}
+  throw e;
+ }finally{if(safe)await cloud.release(lock);else console.error('Publisher lock retained for recovery.');}
+}
 async function rollback(){
  const op=id(args[0]);const j=await cloud.json(`operator/operations/${op}.json`);assert.ok(j?.value.versionId,'No published candidate');assert.equal(args[1],'--confirm');assert.equal(args[2],j.value.versionId,'Confirm current candidate version ID');
  const password=await passwordInput();const lock=await cloud.acquire();let safe=false;try{await cloud.assertBase(j.value.versionId);const old=await cloud.json(`operator/versions/${j.value.baseVersion}.json`);assert.ok(old);cloud.activate(j.value.baseVersion);await cloud.assertBase(j.value.baseVersion);await checkSite({files:old.value.files,uploads:[]},password);safe=true;j.value.status='rolled-back';await cloud.put(`operator/operations/${op}.json`,JSON.stringify(j.value));console.log('Restored '+j.value.baseVersion);}finally{if(safe)await cloud.release(lock);}
@@ -185,5 +249,5 @@ async function recover(){
 }
 try {
  if(command==='status'){const v=await cloud.live();console.log(JSON.stringify({origin:config.origin,bucket:config.bucket,liveVersion:v.id,operatorReady:!!await cloud.json(`operator/versions/${v.id}.json`)}));}
- else if(command==='bootstrap')await bootstrap();else if(command==='pull')await pull();else if(command==='prepare')await prepare();else if(command==='prepare-season')await prepareSeason();else if(command==='preview')await preview();else if(command==='verify'){const {plan}=await loadCandidate(args[0]);await checkSite(plan,await passwordInput());console.log('Verified.');}else if(command==='publish')await publish();else if(command==='rollback')await rollback();else if(command==='recover')await recover();else console.log('OUT operator: status | pull | prepare private/inbox/.../patch.json | preview ID | publish ID --confirm HASH | rollback ID --confirm VERSION | recover ID [--confirm-stopped]');
+ else if(command==='bootstrap')await bootstrap();else if(command==='pull')await pull();else if(command==='prepare')await prepare();else if(command==='prepare-season')await prepareSeason();else if(command==='preview')await preview();else if(command==='verify'){const {plan}=await loadCandidate(args[0]);await checkSite(plan,await passwordInput());console.log('Verified.');}else if(command==='publish')await publish();else if(command==='resume-season')await resumeSeason();else if(command==='rollback')await rollback();else if(command==='recover')await recover();else console.log('OUT operator: status | pull | prepare private/inbox/.../patch.json | preview ID | publish ID --confirm HASH | rollback ID --confirm VERSION | recover ID [--confirm-stopped]');
 }catch(e){console.error('STOP:',String(e.message).replace(/t1\.[A-Za-z0-9._-]+/g,'<REDACTED>'));process.exitCode=1;}

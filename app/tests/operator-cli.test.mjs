@@ -34,6 +34,12 @@ test('portable CLI: pull, real photo prepare, candidate validation, publish, rep
  const photoPath=path.join(input,'photo.jpg'),specPath=path.join(input,'season.json');await fs.writeFile(specPath,JSON.stringify({eventId:'t01',eventName:'Test',oldDate:'2026-01-01',startDate:'2026-01-01',endDate:'2026-01-02',playerId:'player-01',playerName:'Test Player',photoSHA:hash(await fs.readFile(photoPath))}));
  const season='2027-season-test';ok('prepare-season',season,photoPath,specPath);
  const seasonPlan=JSON.parse(await fs.readFile(path.join(tmp,'private/operator/candidates',season,'plan.json')));const seasonData=JSON.parse(await fs.readFile(path.join(tmp,'private/operator/candidates',season,'club.json')));assert.equal(seasonData.players[0].points,3);assert.equal(seasonData.rankingPolicy.version,2027);assert.ok(seasonPlan.files[seasonData.players[0].photo].private);
- ok('publish',season,'--confirm',seasonPlan.fingerprint);state=JSON.parse(await fs.readFile(stateFile));assert.notEqual(state.live,'test-base');assert.ok(!state.objects['operator/publish-lock.json']);
+ // Force ordinary publish to roll back, then resume the same immutable version.
+ state=JSON.parse(await fs.readFile(stateFile));state.failLiveCandidate=true;await fs.writeFile(stateFile,JSON.stringify(state));
+ assert.equal(run('publish',season,'--confirm',seasonPlan.fingerprint).code,1);
+ state=JSON.parse(await fs.readFile(stateFile));assert.equal(state.live,'test-base');const journal=JSON.parse(Buffer.from(state.objects['operator/operations/'+season+'.json'].bytes,'base64'));assert.equal(journal.status,'rolled-back');const versionCount=Object.keys(state.versions).length;
+ state.failLiveCandidate=false;state.staleReads=3;await fs.writeFile(stateFile,JSON.stringify(state));
+ assert.equal(run('resume-season',season,'--confirm','wrong').code,1);
+ ok('resume-season',season,'--confirm',seasonPlan.fingerprint);state=JSON.parse(await fs.readFile(stateFile));assert.equal(state.live,journal.versionId);assert.equal(Object.keys(state.versions).length,versionCount);assert.ok(!state.objects['operator/publish-lock.json']);
 
 });
